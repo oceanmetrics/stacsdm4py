@@ -238,6 +238,44 @@ def _schema_issues(doc: Any, schema: dict, schema_key: str, stage: str = "schema
   return out
 
 
+def _other_schema_issues(doc: Any, schema: dict, schema_key: str, stage: str, registry=None) -> list[Issue]:
+  """the issues of a document against a schema that is not stac-sdm's (STAC core, another extension): one per rule
+  the document breaks, the most telling failure of an `anyOf` / `oneOf` rather than one line per branch."""
+  import jsonschema
+  from jsonschema.exceptions import relevance
+  cls = jsonschema.validators.validator_for(schema, default=jsonschema.Draft7Validator)
+  v = cls(schema, registry=registry) if registry is not None else cls(schema)
+
+  def telling(e):
+    # down an anyOf / oneOf: leave the branches written for another `type` of document (an Item is not told it
+    # should have been a Collection), then take the branch that fails least, and its most relevant error
+    while e.context:
+      branches: dict = {}
+      for c in e.context:
+        branches.setdefault(c.relative_schema_path[0] if c.relative_schema_path else 0, []).append(c)
+      other = lambda errs: any(c.validator in ("const", "enum") and list(c.relative_path)[-1:] == ["type"]
+                               for c in errs)
+      kept = [b for b in branches.values() if not other(b)] or list(branches.values())
+      e = max(min(kept, key=len), key=relevance)
+    return e
+
+  out, seen = [], set()
+  for e in sorted(v.iter_errors(doc), key=lambda e: [str(p) for p in e.absolute_path]):
+    b = telling(e)
+    tokens = list(b.absolute_path)
+    message = b.message if len(b.message) <= 300 else b.message[:297] + "..."
+    if b.validator == "required" and isinstance(b.instance, dict):
+      missing = [r for r in b.validator_value if r not in b.instance]
+      if missing:
+        tokens.append(missing[0])
+        message = f"{missing[0]} is required"
+    i = Issue(pointer(*tokens), message, rule=str(b.validator), stage=stage, schema=schema_key)
+    if (i.pointer, i.message) not in seen:
+      seen.add((i.pointer, i.message))
+      out.append(i)
+  return out
+
+
 # ---- the stac-sdm schemas ----
 
 def sdm_identifiers(doc: dict) -> list[str]:
@@ -388,7 +426,7 @@ def _core_issues(doc: dict, network: bool) -> tuple[list[Issue], list[str], list
                      "pass network=True to fetch it")
       return
     try:
-      issues.extend(_schema_issues(doc, schema, label, stage, _registry({schema_uri: schema}, network)))
+      issues.extend(_other_schema_issues(doc, schema, label, stage, _registry({schema_uri: schema}, network)))
       ran.append(label)
     except Exception as e:   # an unresolvable $ref in a fetched schema, not a verdict on the document
       skipped.append(f"{label}: schema {schema_uri} could not be applied ({type(e).__name__}: {str(e)[:120]})")

@@ -497,3 +497,16 @@ def test_asking_for_rashid_without_it_names_the_extra(tmp_path, monkeypatch):
   root = write_tree(tmp_path / "t")
   with pytest.raises(_util.MissingExtra, match=r"stacsdm4py\[rashid\]"):
     validate(root, "conformant", engine="rashid")
+
+
+def test_an_extension_declared_but_not_used_is_one_error_not_one_per_schema_branch():
+  """regression (live Atlas items, 2026-12-02): datacube declared without cube:dimensions came out as six lines, one
+  per anyOf branch, and told an Item it should have been a Collection."""
+  item = make_item(data={"href": "https://example.org/a.tif", "roles": ["data"]},
+                   other={"href": "https://example.org/b.tif", "roles": ["data"]})
+  item["stac_extensions"].append("https://stac-extensions.github.io/datacube/v2.2.0/schema.json")
+  res = validate(item, advice=False)
+  assert [(e.pointer, e.message, e.schema, e.stage) for e in res.errors] == [
+    ("/properties/cube:dimensions", "cube:dimensions is required", "datacube-v2.2.0", "extension")]
+  del item["geometry"]
+  assert [e.pointer for e in validate(item, advice=False).errors if e.stage == "core"] == ["/geometry"]
