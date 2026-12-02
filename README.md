@@ -1,1 +1,269 @@
 # stacsdm4py
+
+Species distribution models as [STAC](https://stacspec.org), with the
+[`stac-sdm`](https://github.com/oceanmetrics/stac-sdm) extension (`sdm:`): describe a model output, convert it to a
+cloud-optimized file, assemble Items, Collections and Catalogs, validate them, publish them, and harvest a federation
+of such catalogs into one ledger.
+
+Status: 0.1.0, not on PyPI. The R twin is `stacsdm4r`; both follow the same specification (bundled here: 1.0.0 and
+1.1.0) and are tested against its conformance fixtures.
+
+## Install
+
+```bash
+uv add "stacsdm4py[all] @ /path/to/stacsdm4py"     # or: pip install "/path/to/stacsdm4py[all]"
+```
+
+The core install needs only `pystac`, `jsonschema` and `httpx`: enough to describe, validate, publish to the hosted
+API and use the pystac extension. The heavier libraries are extras, imported when a function needs them; a missing
+one is reported with the extra to install.
+
+| Extra | Brings | For |
+|---|---|---|
+| `convert` | rasterio, rio-cogeo, pyarrow, geopandas, shapely | `to_cog`, `polygons_to_geoparquet`, `keyed_table`, `item_from_*` |
+| `publish` | obstore | `publish` to `s3://`, `r2://`, `gs://` |
+| `harvest` | pyarrow | `harvest`, `write_item_index` |
+| `rashid` | rashid | level `conformant` judged by Portolan's validator |
+| `all` | convert, publish, harvest | |
+
+Two programs are used when present and named in the error when absent: GDAL's `gdalwarp` (the EPSG:3857 copy of a
+COG) and `tippecanoe` (PMTiles).
+
+## From a model output to a published catalog
+
+Every block below is run by the test suite (`tests/test_readme.py`), in order, in an empty folder. The first only
+makes a raster to stand for a model's prediction:
+
+```python
+import numpy as np, rasterio
+from rasterio.transform import from_origin
+
+values = np.random.default_rng(1).random((600, 800)).astype("float32")
+with rasterio.open("model_output.tif", "w", driver="GTiff", height=600, width=800, count=1, dtype="float32",
+                   crs="EPSG:4326", transform=from_origin(-98, 31, 0.0225, 0.0217), nodata=-9999) as ds:
+  ds.write(values, 1)
+```
+
+Describe, convert, assemble, validate:
+
+```python
+import stacsdm4py as sdm
+
+# 1. describe: the sdm: block, checked against the bundled schema as it is built
+block = sdm.describe(
+  "probability", "gam", "Example Marine Institute",
+  taxon=sdm.taxon("Gadus morhua", "Atlantic cod", worms=126436),
+  predictors=[sdm.predictor("depth", unit="m", temporal="static"), "sst"],
+  evaluation=sdm.evaluation([sdm.metric("auc", 0.88, "cv")]),
+  value_unit="probability", value_range=[0, 1])
+
+# 2. convert: a COG (web_mercator=True also writes the EPSG:3857 copy a web map draws; it needs gdalwarp)
+cog = sdm.to_cog("model_output.tif", "catalog/cod/items/cod.tif", web_mercator=False)
+print(sdm.is_cog(cog["cog"]), cog["overviews"])
+#> True [[400, 300], [200, 150]]
+
+# 3. assemble: an Item, its Collection, a root Catalog; the tree is written with relative links,
+#    file sizes and checksums, and a one-file item index (items.parquet) for harvesters
+item = sdm.item_from_raster(cog["cog"], block, id="cod", datetime="2019-01-01T00:00:00Z", unit="probability")
+coll = sdm.collection("cod", "Atlantic cod, probability of occurrence", [item], license="CC-BY-4.0", title="Cod")
+sdm.write_catalog(sdm.catalog("example-node", "An example SDM node"), "catalog", {"cod": (coll, [item])})
+
+# 4. validate: the Item alone, then the whole tree with its files
+print(sdm.validate(item).summary())
+#> ok (valid; 0 errors, 2 advice)
+#>   advice  /assets: no asset with role diagnostic: response curves, variable importance and an evaluation curve are recommended (as figures, or as one diagnostics bundle)
+#>   advice  /assets: no ODMAP or RMMS record: attach one as an asset with role report and sdm:report_standard (stacsdm4py.odmap_draft prefills an ODMAP protocol from this Item)
+print(sdm.validate("catalog", level="conformant").achieved)
+#> conformant
+```
+
+A value the specification does not have is refused where it is given, with the field named:
+
+```python
+try:
+  sdm.describe("probability", "gam", "Example Marine Institute", temporal_interval="weekly")
+except sdm.DescribeError as e:
+  print(e)
+#> /sdm:temporal_interval: 'weekly' is not one of static, annual, seasonal, monthly (the specification has no finer interval than monthly: weekly and daily surfaces cannot be declared)
+```
+
+Diagnostics and a reporting protocol answer the two pieces of advice above. The bundle is one JSON file of response
+curves, variable importance and evaluation; the ODMAP draft is prefilled from the Item through the specification's
+crosswalk and is the author's to finish:
+
+```python
+bundle = sdm.diagnostics_bundle(
+  "catalog/cod/items/diagnostics.json",
+  response_curves={"depth": ([0, 100, 200], [0.9, 0.5, 0.1]), "sst": ([2, 8, 14], [0.2, 0.8, 0.3])},
+  variable_importance={"depth": 0.62, "sst": 0.38}, importance_metric="permutation",
+  evaluation={"metrics": [{"name": "auc", "value": 0.88, "partition": "cv"}]})
+sdm.add_diagnostic(item, "catalog/cod/items/diagnostics.json", "bundle")
+
+sdm.odmap_write(sdm.odmap_draft(item, objective="mapping"), "catalog/cod/items/odmap.csv")
+print(sdm.odmap_check("catalog/cod/items/odmap.csv").summary().splitlines()[0])
+#> ODMAP (Mapping and interpolation): 23 of 53 required elements filled (43%), 5 optional
+```
+
+Publish: here to a folder, with every href rewritten to the URL the folder is served under.
+
+```python
+sdm.write_catalog(sdm.catalog("example-node", "An example SDM node"), "catalog", {"cod": (coll, [item])})
+out = sdm.publish("catalog", "public_html/sdm", base_url="https://example.org/sdm")
+print(out["files"], "files,", out["rewritten"], "documents rewritten, root", out["root"])
+#> 7 files, 3 documents rewritten, root https://example.org/sdm/catalog.json
+```
+
+### Tables instead of rasters
+
+Values keyed to cells or places whose geometry lives elsewhere (H3, S2, a gazetteer, a fixed grid) are plain Parquet
+plus `sdm:spatial_key`; polygons are GeoParquet (`polygons_to_geoparquet`) with PMTiles for display
+(`polygons_to_pmtiles`).
+
+```python
+import pandas as pd
+
+table = sdm.keyed_table(pd.DataFrame({"cell": ["85283473fffffff", "85283447fffffff"], "density": [0.4, 1.2]}),
+                        key="cell", scheme="h3", dst="tables/density.parquet")
+print(table["sdm:spatial_key"])
+#> {'column': 'cell', 'scheme': 'h3', 'resolution': 5}
+whale = sdm.item_from_table(table["path"], sdm.describe("density", "density_surface_model", "Example Agency",
+                                                        taxon="Balaenoptera musculus", value_unit="animals_km2"),
+                            spatial_key=table["sdm:spatial_key"], bbox=[-123, 37, -121, 38],
+                            datetime="2019-07-01T00:00:00Z")
+print(sdm.validate(whale).ok)
+#> True
+```
+
+## Validate
+
+`validate(obj_or_path, level="valid")` takes a dict, a pystac object, JSON text, a path, a URL, or a catalog folder,
+and returns a result with `ok`, `errors` (each a JSON Pointer and a message), `advice`, `checks` (what was run) and
+`skipped` (what was not, and why: nothing is skipped silently).
+
+- The schema is chosen from `stac_extensions`: 1.1.0 (`https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json`) or
+  1.0.0 (`https://marinesensitivity.github.io/stac-sdm/v1.0.0/schema.json`, also accepted at the `oceanmetrics.io`
+  URL). A document is judged by the version it names:
+
+```python
+res = sdm.validate({"type": "Feature", "stac_version": "1.1.0", "id": "x", "geometry": None,
+                    "stac_extensions": ["https://marinesensitivity.github.io/stac-sdm/v1.0.0/schema.json"],
+                    "properties": {"datetime": "2019-01-01T00:00:00Z", "sdm:response_type": "probability",
+                                   "sdm:method": "gam", "sdm:source_authority": "Example Marine Institute",
+                                   "sdm:temporal_interval": "annual"},
+                    "links": [], "assets": {}})
+print(res.ok, [(e.pointer, e.message) for e in res.errors])
+#> False [('/properties/sdm:temporal_interval', "'annual' is not one of static, monthly, seasonal")]
+```
+
+- STAC core and the other declared extensions are checked with the schemas pystac bundles (STAC 1.1.0); a schema
+  that is not bundled is listed in `skipped` unless `network=True` lets it be fetched.
+- `level="conformant"` also checks the files: each asset is reachable, its host answers range requests, a COG is a
+  valid COG, a Parquet footer reads and holds the declared columns and spatial key, `file:size` and `file:checksum`
+  match. For a catalog folder these checks go to [rashid](https://pypi.org/project/rashid/) when it is installed
+  (its rule ids, pointers and fix hints are kept), else to the native set.
+- Advice is never an error: predictors, evaluation on held-out data, diagnostics, uncertainty pairing, a reporting
+  protocol, checksums.
+- The test suite asserts every verdict of the specification's `conformance/manifest.json` (62 fixtures), including
+  the JSON Pointer of each failure.
+
+## Publish
+
+`publish(src_dir, target)` takes the folder `write_catalog` (or `write_collection`) wrote.
+
+| Target | What happens |
+|---|---|
+| a folder, `file:///...` | the tree is copied; with `base_url` every href is made absolute and `self` links are added |
+| `s3://`, `r2://`, `gs://`, `az://` | the same, into an object store through obstore (credentials from the environment) |
+| the URL of a STAC API | Collections and Items are created or updated through the transaction extension (httpx) |
+| `"hosted"` | the Ocean Metrics publish API stores each Item and its files and answers with public links |
+
+The hosted API needs a token, from the argument or the environment variable `STACSDM_TOKEN`; it is sent in the
+`Authorization` header and is never printed, logged or written to disk. Before anything is uploaded the client
+checks what the API would refuse: names (lower-case slugs, not `v<digits>` alone), media types (COG, Parquet, PMTiles,
+PNG, SVG, PDF, JSON, CSV; an asset with an `https://` href stays where it is and costs nothing), the per-item limit and
+the quota (asset files plus the Item JSON), and raises `QuotaExceeded` or `HostedError` with the numbers.
+
+```python
+# not run: needs an account
+out = sdm.publish("catalog/cod", "hosted")            # token from $STACSDM_TOKEN
+print(out["items"][0]["links"]["atlas"])
+sdm.request_review("cod", "cod", note="ready")         # ask for the reviewed collection
+sdm.ping_harvester("example-node")                     # a registered node asks to be read now
+```
+
+## Harvest
+
+"Index, do not move": nodes keep their files; a registry lists their root catalogs; `harvest` reads them with
+conditional requests and writes a ledger of the valid Items.
+
+```python
+# not run: reads the network
+res = sdm.harvest("nodes.json", "federation", max_items_per_collection=25)
+print(res["nodes"]["atlas"]["counts"])     # {'valid': ..., 'conformant': 0, 'invalid': ..., 'not_sdm': ...}
+```
+
+`nodes.json` is `[{"id", "title", "url", "kind": "static" | "api", "contact", "added"}]`. Under `federation/ledger/`:
+`items.parquet` (one row per valid Item: node, collection, id, canonical URL, harvested, level, checksum, the four
+core `sdm:` fields, bbox, datetimes, the Item as JSON), `collections.json`, `nodes-status.json` (per node: last seen,
+ETag, counts by level, distinct errors with counts) and `catalog.json` (a STAC Catalog with a child link to each
+node). A Collection's item index is read when it has one, else its `item` links (or an API's `/items` pages). A record
+gone at its origin is kept 30 days as `deprecated`, then dropped; an unreachable node is flagged and its rows kept.
+
+## Command line
+
+```bash
+stacsdm validate item.json                       # exit 1 when invalid; --json, --level conformant, --network
+stacsdm cog model.tif surface.tif                # + surface_3857.tif
+stacsdm item surface.tif --response-type probability --method gam \
+  --source-authority "Example Marine Institute" --datetime 2019-01-01T00:00:00Z -o item.json
+stacsdm publish ./catalog s3://bucket/sdm --base-url https://example.org/sdm
+stacsdm publish ./catalog/cod hosted
+stacsdm harvest nodes.json ./federation
+stacsdm odmap draft item.json --objective mapping -o odmap.csv
+stacsdm odmap check odmap.csv
+```
+
+## pystac
+
+```python
+import pystac
+from stacsdm4py import SdmExtension
+
+obj = pystac.Item.from_dict(item, migrate=False)
+ext = SdmExtension.ext(obj)
+print(ext.response_type, ext.taxon["scientific_name"], ext.predictor_names)
+#> probability Gadus morhua ['depth', 'sst']
+ext.apply(method_detail="thin plate splines, k=5")
+```
+
+## Other entry points
+
+- `from_rmms`, `from_enmeval`, `from_odmap`: the `sdm:` block from a Range Model Metadata record, an ENMeval results
+  table, or an ODMAP protocol.
+- `odmap_read`, `odmap_check` (completeness, as advice), `odmap_draft`, `odmap_write`. The ODMAP dictionary itself
+  (GPL-3) is not in this package; the crosswalk is the specification's own `docs/odmap-crosswalk.csv`.
+- `write_item_index` / `read_item_index`: the one-file index of a Collection (stac-geoparquet when installed, else
+  pyarrow with the same columns).
+
+## The bundled specification
+
+`src/stacsdm4py/schemas/` is a copy of the schemas, examples, conformance fixtures and ODMAP crosswalk of a
+`stac-sdm` checkout; `SOURCE.json` records the commit. `python scripts/sync_spec.py --check` fails when the sibling
+checkout has moved on, and `python scripts/sync_spec.py` copies it again.
+
+## What the specification does not yet say
+
+These are reported, not worked around: there is no field naming the value column of a keyed table; no field for the
+level of a `ci_lower`, `ci_upper` or `quantile` uncertainty asset (advice asks for it in the title); no `weekly` or
+`daily` interval.
+
+## Develop
+
+```bash
+uv sync
+uv run pytest -q          # tests marked tippecanoe or needing gdalwarp skip when the program is absent
+```
+
+## Licence
+
+MIT. The bundled specification files are Apache-2.0 (see `src/stacsdm4py/schemas/LICENSE`).

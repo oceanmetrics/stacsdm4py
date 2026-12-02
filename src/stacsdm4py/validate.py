@@ -24,8 +24,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import _spec
-from ._util import (COG_T, PARQUET_T, PMTILES_T, file_url_to_path, has_scheme, have, is_url, pointer, read_json,
-                    resolve_href)
+from ._util import COG_T, PARQUET_T, PMTILES_T, file_url_to_path, has_scheme, have, is_url, pointer, read_json
 
 LEVELS = ("valid", "conformant")
 REQUIRED_SDM = ["sdm:response_type", "sdm:method", "sdm:source_authority", "sdm:temporal_interval"]

@@ -218,7 +218,6 @@ def _client(client, api: str, token: str | None = None, timeout: float = 120.0):
 
 def _publish_api(src_dir: Path, api: str, base_url: str | None, token: str | None, client, dry_run: bool,
                  require_transaction: bool = True) -> dict[str, Any]:
-  import httpx
   api = api.rstrip("/")
   c, own = _client(client, api, None)
   auth = {"Authorization": f"Bearer {token}"} if token else {}

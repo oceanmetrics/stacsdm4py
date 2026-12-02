@@ -31,7 +31,6 @@ convert = [
 ]
 publish = [
   "obstore>=0.6; python_version >= '3.11'",
-  "pystac-client>=0.8",
 ]
 harvest = ["pyarrow>=17"]
 rashid = ["rashid>=0.5; python_version >= '3.11'"]
