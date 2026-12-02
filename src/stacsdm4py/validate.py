@@ -429,6 +429,10 @@ def _core_issues(doc: dict, network: bool) -> tuple[list[Issue], list[str], list
 
 # ---- advice ----
 
+LEVEL_TYPES = ("ci_lower", "ci_upper", "quantile")   # the uncertainty types sdm:uncertainty_level applies to
+PARQUET_TYPES = ("application/vnd.apache.parquet", "application/x-parquet")
+
+
 def _roles(asset: dict) -> list[str]:
   r = asset.get("roles")
   return [x for x in r if isinstance(x, str)] if isinstance(r, list) else []
@@ -447,6 +451,7 @@ def advise(doc: dict) -> list[Issue]:
   assets = doc.get("assets") if isinstance(doc.get("assets"), dict) else {}
   assets = {k: a for k, a in assets.items() if isinstance(a, dict)}
   by_role = lambda role: {k: a for k, a in assets.items() if role in _roles(a)}
+  v11 = _spec.SDM_1_1_0 in (doc.get("stac_extensions") or [])   # sdm:value_column is asked of 1.1.0 documents only
 
   # predictors, evaluation and diagnostics ----
   preds = props.get("sdm:predictors") if isinstance(props.get("sdm:predictors"), list) else []
@@ -504,10 +509,32 @@ def advise(doc: dict) -> list[Issue]:
     if of is None and len([d for d in data if d != k]) > 1:
       add(pointer("assets", k), "several data assets: give sdm:of, the key of the data asset this uncertainty belongs "
           "to", "uncertainty-of")
-    if a.get("sdm:uncertainty_type") in ("ci_lower", "ci_upper", "quantile") and not (a.get("title")
-                                                                                     or a.get("description")):
-      add(pointer("assets", k), "state the level of the interval or quantile in the asset title or description",
-          "uncertainty-level")
+    kind = a.get("sdm:uncertainty_type")
+    if kind in LEVEL_TYPES and "sdm:uncertainty_level" not in a:
+      add(pointer("assets", k), f"sdm:uncertainty_type {kind} without sdm:uncertainty_level: give the "
+          + ("probability of the quantile (0.05 for the 5th percentile)" if kind == "quantile"
+             else "level of the interval the bound belongs to (0.95 for a 95% interval)"), "uncertainty-level")
+  for k, a in assets.items():
+    if "sdm:uncertainty_level" in a and a.get("sdm:uncertainty_type") not in LEVEL_TYPES:
+      kind = a.get("sdm:uncertainty_type")
+      add(pointer("assets", k, "sdm:uncertainty_level"), "sdm:uncertainty_level is the level of an interval bound "
+          "(ci_lower, ci_upper) or the probability of a quantile: it does not apply to "
+          + (f"sdm:uncertainty_type {kind}" if kind is not None else "an asset without sdm:uncertainty_type"),
+          "uncertainty-level-type")
+
+  # the value column of a table asset (1.1.0) ----
+  for k, a in assets.items():
+    vc = a.get("sdm:value_column")
+    names_ = [c.get("name") for c in a.get("table:columns") or [] if isinstance(c, dict)] \
+      if isinstance(a.get("table:columns"), list) else []
+    is_table = str(a.get("type") or "").split(";")[0].strip() in PARQUET_TYPES or "table:columns" in a \
+      or "sdm:spatial_key" in a
+    if v11 and is_table and vc is None and {"data", "uncertainty"} & set(_roles(a)):
+      add(pointer("assets", k), "a table asset without sdm:value_column: name the column that holds its value (a "
+          "table with several value columns is listed as several assets with the same href)", "value-column")
+    if isinstance(vc, str) and names_ and vc not in names_:
+      add(pointer("assets", k, "sdm:value_column"), f"{vc!r} is not a column in table:columns "
+          f"({', '.join(map(str, names_))})", "value-column-name", actual=vc)
   for k, a in assets.items():
     of = a.get("sdm:of")
     if isinstance(of, str) and of not in assets:

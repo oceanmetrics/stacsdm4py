@@ -122,17 +122,31 @@ plus `sdm:spatial_key`; polygons are GeoParquet (`polygons_to_geoparquet`) with 
 ```python
 import pandas as pd
 
-table = sdm.keyed_table(pd.DataFrame({"cell": ["85283473fffffff", "85283447fffffff"], "density": [0.4, 1.2]}),
-                        key="cell", scheme="h3", dst="tables/density.parquet")
+table = sdm.keyed_table(pd.DataFrame({"cell": ["85283473fffffff", "85283447fffffff"], "density": [0.4, 1.2],
+                                      "lo": [0.1, 0.8], "hi": [0.9, 1.9]}),
+                        key="cell", scheme="h3", dst="tables/density.parquet", value_column=[
+                          "density",
+                          {"column": "lo", "uncertainty_type": "ci_lower", "uncertainty_level": 0.95},
+                          {"column": "hi", "uncertainty_type": "ci_upper", "uncertainty_level": 0.95}])
 print(table["sdm:spatial_key"])
 #> {'column': 'cell', 'scheme': 'h3', 'resolution': 5}
 whale = sdm.item_from_table(table["path"], sdm.describe("density", "density_surface_model", "Example Agency",
                                                         taxon="Balaenoptera musculus", value_unit="animals_km2"),
-                            spatial_key=table["sdm:spatial_key"], bbox=[-123, 37, -121, 38],
-                            datetime="2019-07-01T00:00:00Z")
+                            spatial_key=table["sdm:spatial_key"], value_column=table["value_columns"],
+                            bbox=[-123, 37, -121, 38], datetime="2019-07-01T00:00:00Z")
 print(sdm.validate(whale).ok)
 #> True
+for key, asset in whale["assets"].items():
+  print(key, asset["roles"], asset["sdm:value_column"], asset.get("sdm:uncertainty_level"), asset.get("sdm:of"))
+#> data ['data'] density None None
+#> data_lo ['uncertainty'] lo 0.95 data
+#> data_hi ['uncertainty'] hi 0.95 data
 ```
+
+`value_column` names the one column that holds an asset's value (`sdm:value_column`); one name is enough for a table
+with one. A table that also holds the uncertainty is listed once per column, as the specification asks: the same
+`href`, an asset each. `validate()` advises when a table asset has no `sdm:value_column`, when a `ci_lower`, `ci_upper`
+or `quantile` asset has no `sdm:uncertainty_level`, and when a level is given for a type it does not apply to.
 
 ## Validate
 
@@ -164,7 +178,7 @@ print(res.ok, [(e.pointer, e.message) for e in res.errors])
   (its rule ids, pointers and fix hints are kept), else to the native set.
 - Advice is never an error: predictors, evaluation on held-out data, diagnostics, uncertainty pairing, a reporting
   protocol, checksums.
-- The test suite asserts every verdict of the specification's `conformance/manifest.json` (62 fixtures), including
+- The test suite asserts every verdict of the specification's `conformance/manifest.json` (70 fixtures), including
   the JSON Pointer of each failure.
 
 ## Publish
@@ -256,9 +270,8 @@ checkout has moved on, and `python scripts/sync_spec.py` copies it again.
 
 ## What the specification does not yet say
 
-These are reported, not worked around: there is no field naming the value column of a keyed table; no field for the
-level of a `ci_lower`, `ci_upper` or `quantile` uncertainty asset (advice asks for it in the title); no `weekly` or
-`daily` interval.
+This is reported, not worked around: `sdm:temporal_interval` has no `weekly` or `daily` value (the specification
+lists it under "Deferred to a later version").
 
 ## Develop
 

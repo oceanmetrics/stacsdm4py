@@ -108,6 +108,7 @@
       "file:checksum": "12207d1a54127b222502f5b79b5fb0803061152a44f92b37e23c6527baf665d4da9a",
       "file:size": 1843200,
       "table:primary_geometry": "geometry",
+      "sdm:value_column": "value",
       "table:columns": [
         {
           "name": "season",

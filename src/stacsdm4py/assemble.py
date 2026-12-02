@@ -196,7 +196,8 @@ def _geoparquet_info(path: Path) -> dict[str, Any] | None:
 
 def item_from_table(path: str | Path, sdm: Mapping[str, Any], *, id: str | None = None, href: str | None = None,
                     bbox: Sequence[float] | None = None, geometry: Mapping | None = None,
-                    spatial_key: Mapping[str, Any] | None = None, pmtiles: str | Path | None = None,
+                    spatial_key: Mapping[str, Any] | None = None, value_column: Any = None,
+                    pmtiles: str | Path | None = None,
                     pmtiles_href: str | None = None, pmtiles_layers: Sequence[str] | None = None,
                     datetime: str | None = None, start_datetime: str | None = None, end_datetime: str | None = None,
                     title: str | None = None, description: str | None = None, collection: str | None = None,
@@ -214,12 +215,17 @@ def item_from_table(path: str | Path, sdm: Mapping[str, Any], *, id: str | None 
     path: the Parquet file (`polygons_to_geoparquet` or `keyed_table` writes it).
     spatial_key: the `sdm:spatial_key` of a keyed table (the `"sdm:spatial_key"` that `keyed_table` returns). A
       keyed table has no geometry, so `bbox` is then required: the extent of the cells or places.
+    value_column: the column that holds the value: `sdm:value_column` of the asset (stac-sdm 1.1.0). Several
+      entries (see `describe.value_columns`, or the `"value_columns"` that `keyed_table` returns) list the file once
+      per column, as the specification asks: the first is the asset `asset_key`, each further one an asset
+      `<asset_key>_<column>` with the same href, a data asset or, with `uncertainty_type`, an uncertainty asset with
+      `sdm:uncertainty_type`, `sdm:of` (the asset of its data column) and `sdm:uncertainty_level` when given.
     pmtiles: the PMTiles file for display; adds an asset `pmtiles` (role visual) and a web-map-links `pmtiles` link.
     column_descriptions: column name -> description, for `table:columns`.
 
   Raises:
     ValueError: GeoParquet whose geometry is not in EPSG:4326 / CRS84; a keyed table that has a geometry column;
-      neither GeoParquet nor a spatial key; a keyed table with no bbox.
+      neither GeoParquet nor a spatial key; a keyed table with no bbox; a value column the file does not have.
   """
   pq = need("pyarrow.parquet", "convert", "item_from_table")
   from . import convert
@@ -256,9 +262,29 @@ def item_from_table(path: str | Path, sdm: Mapping[str, Any], *, id: str | None 
   props.update(_check_sdm(sdm, sdm_version))
   props.update(properties or {})
   item = _base_item(id or path.stem, bbox, geometry, props, sdm_version, collection)
+  values = []
+  if value_column is not None:
+    from .describe import describe_asset, value_columns
+    reserved = [spatial_key["column"]] if spatial_key is not None else [geo["primary"], "bbox"]
+    values = value_columns(value_column, [c["name"] for c in cols], reserved)
+    asset_block["sdm:value_column"] = values[0]["column"]
   item["assets"][asset_key] = {"href": href or f"./{path.name}", "type": PARQUET_T, "roles": list(roles),
                                **({"title": asset_title} if asset_title else {}), **table,
                                **_file_fields(path, checksum), **_check_sdm(asset_block, sdm_version, required=False)}
+  # one table, several value columns: the file is listed once per column, each asset naming its own
+  keys = {values[0]["column"]: asset_key} if values else {}
+  for v in values[1:]:
+    key = v.get("key") or f"{asset_key}_{v['column']}"
+    if key in item["assets"]:
+      raise ValueError(f"value_column {v['column']!r}: the asset key {key!r} is taken: give another `key`")
+    keys[v["column"]] = key
+    kind = v.get("uncertainty_type")
+    of = keys[v.get("of") or values[0]["column"]] if kind else None
+    item["assets"][key] = {
+      "href": href or f"./{path.name}", "type": PARQUET_T, "roles": ["uncertainty" if kind else "data"],
+      "title": v.get("title") or f"{v['column']}: a column of the same file as the asset {of or asset_key}",
+      **describe_asset(value_column=v["column"], uncertainty_type=kind, uncertainty_level=v.get("uncertainty_level"),
+                       of=of, spatial_key=spatial_key, version=sdm_version)}
   _add_ext(item, "table", *(("file",) if checksum else ()))
   if pmtiles is not None:
     pm = Path(pmtiles)

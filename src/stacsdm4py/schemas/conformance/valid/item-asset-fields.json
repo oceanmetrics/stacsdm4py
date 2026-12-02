@@ -63,6 +63,16 @@
       "sdm:uncertainty_type": "se",
       "sdm:of": "data"
     },
+    "lower": {
+      "href": "https://example.org/sdm/surface_lower.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "uncertainty"
+      ],
+      "sdm:uncertainty_type": "ci_lower",
+      "sdm:of": "data",
+      "sdm:uncertainty_level": 0.95
+    },
     "diagnostics": {
       "href": "https://example.org/sdm/diagnostics.json",
       "type": "application/json",
@@ -98,7 +108,8 @@
         "column": "h3",
         "scheme": "h3",
         "resolution": 7
-      }
+      },
+      "sdm:value_column": "value"
     },
     "places": {
       "href": "https://example.org/sdm/surface_places.parquet",

@@ -187,9 +187,11 @@
         {"required": ["sdm:diagnostic"]},
         {"required": ["sdm:predictor"]},
         {"required": ["sdm:uncertainty_type"]},
+        {"required": ["sdm:uncertainty_level"]},
         {"required": ["sdm:of"]},
         {"required": ["sdm:report_standard"]},
-        {"required": ["sdm:spatial_key"]}
+        {"required": ["sdm:spatial_key"]},
+        {"required": ["sdm:value_column"]}
       ]
     },
     "fields": {
@@ -410,6 +412,12 @@
             "range"
           ]
         },
+        "sdm:uncertainty_level": {
+          "type": "number",
+          "$comment": "Asset-level. Level of the statistic named by sdm:uncertainty_type, as a proportion between 0 and 1 (both excluded): for ci_lower and ci_upper the confidence or credible level of the interval (e.g. 0.95), for quantile the probability of the quantile (e.g. 0.05). It does not apply to se, sd, cv or range; the schema checks type and range only.",
+          "exclusiveMinimum": 0,
+          "exclusiveMaximum": 1
+        },
         "sdm:of": {
           "type": "string",
           "$comment": "Asset-level. Key of the asset in the same Item or Collection that this asset qualifies (e.g. the data asset an uncertainty asset belongs to).",
@@ -449,6 +457,11 @@
             }
           },
           "additionalProperties": false
+        },
+        "sdm:value_column": {
+          "type": "string",
+          "$comment": "Asset-level. For a table asset (with a geometry column, or keyed by sdm:spatial_key): name of the one column that holds the value the asset stands for, i.e. the modelled value of a data asset or the statistic of an uncertainty asset.",
+          "minLength": 1
         },
         "sdm:sql_template": {
           "type": "string",

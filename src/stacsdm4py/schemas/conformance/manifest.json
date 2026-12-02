@@ -63,7 +63,21 @@
       "schema": "sdm-1.1.0",
       "valid": true,
       "rule": "asset-fields",
-      "description": "Every asset-level field: sdm:uncertainty_type, sdm:of, sdm:diagnostic, sdm:predictor, sdm:report_standard, sdm:spatial_key."
+      "description": "Every asset-level field: sdm:uncertainty_type, sdm:uncertainty_level, sdm:of, sdm:diagnostic, sdm:predictor, sdm:report_standard, sdm:spatial_key, sdm:value_column."
+    },
+    {
+      "path": "valid/item-value-column.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "value-column",
+      "description": "sdm:value_column names the value column of a table. The value and its standard error are two columns of one file: two assets with the same href and different sdm:value_column, paired by sdm:of."
+    },
+    {
+      "path": "valid/item-uncertainty-level.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "uncertainty-level",
+      "description": "sdm:uncertainty_level on the two bounds of a 95% interval (0.95 on each) and on a quantile (0.05, the 5th percentile)."
     },
     {
       "path": "valid/item-foreign-namespace.json",
@@ -255,7 +269,7 @@
       "valid": false,
       "rule": "closed-namespace",
       "description": "An sdm: key the schema does not define is rejected in an Item asset.",
-      "error_pointer": "/assets/data/sdm:value_column"
+      "error_pointer": "/assets/data/sdm:colormap"
     },
     {
       "path": "invalid/item-method-empty.json",
@@ -416,6 +430,54 @@
       "rule": "diagnostic-string",
       "description": "sdm:diagnostic is one string, not a list.",
       "error_pointer": "/assets/data/sdm:diagnostic"
+    },
+    {
+      "path": "invalid/asset-value-column-type.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "value-column-string",
+      "description": "sdm:value_column names one column: a string, not a list.",
+      "error_pointer": "/assets/data/sdm:value_column"
+    },
+    {
+      "path": "invalid/asset-value-column-empty.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "value-column-non-empty",
+      "description": "sdm:value_column is not an empty string.",
+      "error_pointer": "/assets/data/sdm:value_column"
+    },
+    {
+      "path": "invalid/asset-uncertainty-level-type.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "uncertainty-level-number",
+      "description": "sdm:uncertainty_level is a number, not a string.",
+      "error_pointer": "/assets/uncertainty/sdm:uncertainty_level"
+    },
+    {
+      "path": "invalid/asset-uncertainty-level-percent.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "range-uncertainty-level",
+      "description": "sdm:uncertainty_level is a proportion below 1, not a percentage: 95 is out of range.",
+      "error_pointer": "/assets/uncertainty/sdm:uncertainty_level"
+    },
+    {
+      "path": "invalid/asset-uncertainty-level-zero.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "range-uncertainty-level",
+      "description": "The lower bound of sdm:uncertainty_level is exclusive: 0 is out of range.",
+      "error_pointer": "/assets/uncertainty/sdm:uncertainty_level"
+    },
+    {
+      "path": "invalid/asset-uncertainty-level-one.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "range-uncertainty-level",
+      "description": "The upper bound of sdm:uncertainty_level is exclusive: 1 is out of range.",
+      "error_pointer": "/assets/uncertainty/sdm:uncertainty_level"
     },
     {
       "path": "invalid/item-v1.0.0-richness.json",

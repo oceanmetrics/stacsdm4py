@@ -118,6 +118,61 @@ def spatial_key(column: str, scheme: str | None = None, resolution: int | None =
   return _clean({"column": column, "scheme": scheme, "resolution": resolution, "href": href})
 
 
+VALUE_COLUMN_KEYS = ("column", "uncertainty_type", "uncertainty_level", "of", "key", "title")
+
+
+def value_columns(value_column: Any, columns: Sequence[str] | None = None,
+                  reserved: Sequence[str] = ()) -> list[dict[str, Any]]:
+  """the `value_column` argument of the table functions as a list, one entry per asset the table is listed as.
+
+  Args:
+    value_column: the name of the column that holds the modelled value, or several entries when one table holds
+      several value columns: a name (a further data column) or a dict `{"column": "ci_lower", "uncertainty_type":
+      "ci_lower", "uncertainty_level": 0.95, "of": "mean"}` for the uncertainty of a data column (`of`: that
+      column's name, default the first entry; `key` and `title` name the asset). The first entry is a data column.
+    columns: the columns of the table, when known: every entry must be one of them.
+    reserved: columns that hold no value (the key column, the geometry).
+
+  Raises:
+    ValueError: an empty or repeated name, a column the table does not have, an unknown key, an uncertainty entry
+      first or one whose `of` is not a data column listed.
+  """
+  entries = [value_column] if isinstance(value_column, (str, Mapping)) else list(value_column or [])
+  if not entries:
+    raise ValueError("value_column: name the column that holds the value")
+  out: list[dict[str, Any]] = []
+  for e in entries:
+    e = {"column": e} if isinstance(e, str) else dict(e) if isinstance(e, Mapping) else None
+    if e is None or not isinstance(e.get("column"), str) or not e["column"]:
+      raise ValueError("value_column: each entry is a column name or a dict with a `column` name")
+    unknown = [k for k in e if k not in VALUE_COLUMN_KEYS]
+    if unknown:
+      raise ValueError(f"value_column {e['column']!r}: unknown key {', '.join(unknown)} (use "
+                       f"{', '.join(VALUE_COLUMN_KEYS)})")
+    out.append(_clean(e))
+  names = [e["column"] for e in out]
+  if len(set(names)) != len(names):
+    raise ValueError(f"value_column: a column is listed twice ({', '.join(names)})")
+  if columns is not None:
+    missing = [n for n in names if n not in columns]
+    if missing:
+      raise ValueError(f"value_column: {', '.join(missing)} is not a column of the table ({', '.join(columns)})")
+  held = [n for n in names if n in reserved]
+  if held:
+    raise ValueError(f"value_column: {', '.join(held)} holds the key or the geometry, not a value")
+  if "uncertainty_type" in out[0] or "uncertainty_level" in out[0]:
+    raise ValueError("value_column: the first entry is the data column; list its uncertainty columns after it")
+  data = [e["column"] for e in out if "uncertainty_type" not in e]
+  for e in out:
+    if "uncertainty_type" not in e and ("uncertainty_level" in e or "of" in e):
+      raise ValueError(f"value_column {e['column']!r}: uncertainty_level and of belong to an uncertainty column: "
+                       "give its uncertainty_type")
+    if "of" in e and e["of"] not in data:
+      raise ValueError(f"value_column {e['column']!r}: of {e['of']!r} is not a data column listed "
+                       f"({', '.join(data)})")
+  return out
+
+
 # ---- the block ----
 
 def describe(response_type: str, method: str, source_authority: str, temporal_interval: str = "static", *,
@@ -167,10 +222,19 @@ def describe_asset(*, uncertainty_type: str | None = None, of: str | None = None
                    spatial_key: Mapping[str, Any] | None = None, month: int | None = None, season: str | None = None,
                    temporal_interval: str | None = None, climatological: bool | None = None,
                    value_unit: str | None = None, value_range: Sequence[float] | None = None,
+                   value_column: str | None = None, uncertainty_level: float | None = None,
                    version: str = "1.1.0") -> dict[str, Any]:
-  """the `sdm:` fields of one asset: any single field is allowed there, none is required."""
+  """the `sdm:` fields of one asset: any single field is allowed there, none is required.
+
+  Args:
+    value_column: a table asset: the one column that holds its value (the modelled value of a data asset, the
+      statistic of an uncertainty asset).
+    uncertainty_level: with `uncertainty_type` `ci_lower` or `ci_upper` the level of the interval (0.95), with
+      `quantile` its probability (0.05); a proportion above 0 and below 1. It does not apply to se, sd, cv or range.
+  """
   block = _clean({
-    "sdm:uncertainty_type": uncertainty_type, "sdm:of": of, "sdm:diagnostic": diagnostic, "sdm:predictor": predictor,
+    "sdm:uncertainty_type": uncertainty_type, "sdm:uncertainty_level": uncertainty_level, "sdm:of": of,
+    "sdm:value_column": value_column, "sdm:diagnostic": diagnostic, "sdm:predictor": predictor,
     "sdm:report_standard": report_standard, "sdm:spatial_key": dict(spatial_key) if spatial_key else None,
     "sdm:month": month, "sdm:season": season, "sdm:temporal_interval": temporal_interval,
     "sdm:climatological": climatological, "sdm:value_unit": value_unit,

@@ -319,15 +319,21 @@ def _read_polygons(src: Any):
   return g[~g.geometry.is_empty & g.geometry.notna()].reset_index(drop=True)
 
 
-def polygons_to_geoparquet(src: Any, dst: str | Path, *, columns: Sequence[str] | None = None, sort: bool = True,
-                           row_group_size: int = 65536, compression: str = "zstd") -> dict[str, Any]:
+def polygons_to_geoparquet(src: Any, dst: str | Path, *, columns: Sequence[str] | None = None,
+                           value_column: Any = None, sort: bool = True, row_group_size: int = 65536,
+                           compression: str = "zstd") -> dict[str, Any]:
   """write polygons (a GeoDataFrame, or any vector file geopandas reads) as GeoParquet 1.1 at `dst`: geometry
   reprojected to EPSG:4326 and made valid, rows ordered along a Hilbert curve so a bounding-box read touches few row
   groups, a `bbox` covering column with row-group statistics.
 
+  Args:
+    value_column: the column that holds the value (`sdm:value_column`), or several entries when the table holds a
+      value and its uncertainty (see `describe.value_columns`); checked against the columns written.
+
   Returns:
     `{"path", "rows", "bbox": [w, s, e, n], "geometry_column", "table:columns": [{name, type}, ...]}`, ready for
-    `item_from_table`.
+    `item_from_table`; with `value_column` also `"sdm:value_column"` (the data column) and `"value_columns"` (every
+    entry, the `value_column` argument of `item_from_table`).
   """
   need("pyarrow", "convert", "polygons_to_geoparquet")
   g = _read_polygons(src)
@@ -337,6 +343,7 @@ def polygons_to_geoparquet(src: Any, dst: str | Path, *, columns: Sequence[str] 
     if missing:
       raise KeyError(f"columns not in the data: {', '.join(missing)}")
     g = g[[*columns, geom]]
+  values = _value_columns(value_column, [str(c) for c in g.columns], (geom, "bbox"))
   if len(g) == 0:
     raise ValueError("no polygon with a geometry to write")
   if sort and len(g) > 1:
@@ -347,7 +354,16 @@ def polygons_to_geoparquet(src: Any, dst: str | Path, *, columns: Sequence[str] 
                row_group_size=row_group_size)
   w, s, e, n = (float(v) for v in g.total_bounds)
   return {"path": dst, "rows": int(len(g)), "bbox": [w, s, e, n], "geometry_column": geom,
-          "table:columns": parquet_columns(dst)}
+          "table:columns": parquet_columns(dst), **values}
+
+
+def _value_columns(value_column: Any, columns: Sequence[str], reserved: Sequence[str]) -> dict[str, Any]:
+  """what a table function returns for its `value_column` argument: nothing when it is not given."""
+  if value_column is None:
+    return {}
+  from .describe import value_columns
+  entries = value_columns(value_column, columns, reserved)
+  return {"sdm:value_column": entries[0]["column"], "value_columns": entries}
 
 
 def polygons_to_pmtiles(src: Any, dst: str | Path, *, layer: str | None = None, min_zoom: int = 0,
@@ -431,7 +447,8 @@ def h3_resolution(cell: str | int) -> int:
 
 
 def keyed_table(df_or_path: Any, key: str, scheme: str, resolution: int | None = None, href: str | None = None, *,
-                dst: str | Path | None = None, sort: bool = True, compression: str = "zstd") -> dict[str, Any]:
+                value_column: Any = None, dst: str | Path | None = None, sort: bool = True,
+                compression: str = "zstd") -> dict[str, Any]:
   """write values keyed to geometry that exists elsewhere as plain Parquet (no geometry column) and return its
   `sdm:spatial_key`.
 
@@ -442,13 +459,18 @@ def keyed_table(df_or_path: Any, key: str, scheme: str, resolution: int | None =
       or `grid` (identifiers of a gazetteer or of a fixed grid: `href` says where the geometries live), or any other
       name (the vocabulary is open).
     resolution: for `h3` it is read from the identifiers when not given, and checked against them when given.
+    value_column: the column that holds the value (`sdm:value_column`), or several entries when the table holds a
+      value and its uncertainty (see `describe.value_columns`); checked against the columns of the table.
     dst: where to write. Required unless `df_or_path` is a Parquet path, which is then checked and described as is.
 
   Returns:
-    `{"path", "sdm:spatial_key": {column, scheme, resolution?, href?}, "table:columns", "table:row_count"}`.
+    `{"path", "sdm:spatial_key": {column, scheme, resolution?, href?}, "table:columns", "table:row_count"}`; with
+    `value_column` also `"sdm:value_column"` (the data column) and `"value_columns"` (every entry, the
+    `value_column` argument of `item_from_table`).
 
   Raises:
-    ValueError: no such key column, a missing key, a geometry column, mixed or mismatching H3 resolutions.
+    ValueError: no such key column, a missing key, a geometry column, mixed or mismatching H3 resolutions, a value
+      column that is not in the table or is the key.
   """
   pa = need("pyarrow", "convert", "keyed_table")
   pq = need("pyarrow.parquet", "convert", "keyed_table")
@@ -493,6 +515,7 @@ def keyed_table(df_or_path: Any, key: str, scheme: str, resolution: int | None =
     sk["href"] = href
   from .describe import check_block
   check_block({"sdm:spatial_key": sk}, required=False)
+  values = _value_columns(value_column, t.column_names, (key,))
   if sort:
     t = t.sort_by(key)
   if dst is None and (src_path is None or src_path.suffix.lower() == ".csv"):
@@ -503,7 +526,8 @@ def keyed_table(df_or_path: Any, key: str, scheme: str, resolution: int | None =
     tmp = out.with_name(out.name + ".part")
     pq.write_table(t, tmp, compression=compression)
     os.replace(tmp, out)
-  return {"path": out, "sdm:spatial_key": sk, "table:columns": parquet_columns(out), "table:row_count": t.num_rows}
+  return {"path": out, "sdm:spatial_key": sk, "table:columns": parquet_columns(out), "table:row_count": t.num_rows,
+          **values}
 
 
 __all__ = ["COG_T", "ToolMissing", "band_summaries", "band_summary", "cog_report", "copy_href", "file_bands",

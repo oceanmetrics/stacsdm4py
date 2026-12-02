@@ -1,0 +1,88 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+  ],
+  "type": "Feature",
+  "id": "item-uncertainty-level",
+  "bbox": [
+    -71,
+    40,
+    -65,
+    45
+  ],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          -71,
+          40
+        ],
+        [
+          -65,
+          40
+        ],
+        [
+          -65,
+          45
+        ],
+        [
+          -71,
+          45
+        ],
+        [
+          -71,
+          40
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "datetime": "2019-01-01T00:00:00Z",
+    "sdm:response_type": "probability",
+    "sdm:method": "gam",
+    "sdm:source_authority": "Example Marine Institute",
+    "sdm:temporal_interval": "static"
+  },
+  "links": [],
+  "assets": {
+    "data": {
+      "href": "https://example.org/sdm/surface.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "data"
+      ]
+    },
+    "lower": {
+      "href": "https://example.org/sdm/surface_lower.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "uncertainty"
+      ],
+      "sdm:uncertainty_type": "ci_lower",
+      "sdm:of": "data",
+      "sdm:uncertainty_level": 0.95
+    },
+    "upper": {
+      "href": "https://example.org/sdm/surface_upper.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "uncertainty"
+      ],
+      "sdm:uncertainty_type": "ci_upper",
+      "sdm:of": "data",
+      "sdm:uncertainty_level": 0.95
+    },
+    "q05": {
+      "href": "https://example.org/sdm/surface_q05.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "uncertainty"
+      ],
+      "sdm:uncertainty_type": "quantile",
+      "sdm:of": "data",
+      "sdm:uncertainty_level": 0.05
+    }
+  }
+}

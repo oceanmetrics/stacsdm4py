@@ -19,6 +19,11 @@ First version. Tooling for the `stac-sdm` STAC extension, versions 1.0.0 and 1.1
   With `base_url` the item index (`items.parquet`) is written again from the rewritten Items, so the hrefs inside
   it are the published ones (result key `indexes`). A hosted publish or delete that meets 409 `publish_in_progress`
   is tried again after the API's `Retry-After` (`tries=3`, `stacsdm publish --tries`).
+- The asset fields `sdm:value_column` and `sdm:uncertainty_level` of stac-sdm 1.1.0: `describe_asset(value_column=,
+  uncertainty_level=)`; `keyed_table()`, `polygons_to_geoparquet()` and `item_from_table()` take `value_column`
+  (`stacsdm item --value-column`), and a table holding a value and its uncertainty is listed once per column
+  (`sdm:uncertainty_type`, `sdm:of`, `sdm:uncertainty_level`). `validate()` advises on a table asset without a value
+  column, an interval bound or quantile without a level, and a level where it does not apply.
 - `harvest()`: a federation ledger from a registry of nodes.
 - `SdmExtension`, the pystac extension class.
 - The `stacsdm` command: `validate`, `cog`, `item`, `publish`, `harvest`, `odmap`.

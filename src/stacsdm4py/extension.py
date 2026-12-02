@@ -131,7 +131,9 @@ FIELDS: dict[str, str] = {
   "evaluation": "summary of model evaluation: metrics and notes",
   "sql_template": "parameterized query that retrieves the surface from a backing store",
   "uncertainty_type": "asset: statistic held by an asset with role uncertainty",
+  "uncertainty_level": "asset: level of an interval bound (ci_lower, ci_upper) or probability of a quantile, 0-1",
   "of": "asset: key of the asset in the same document that this asset qualifies",
+  "value_column": "asset: the one column of a table asset that holds its value",
   "diagnostic": "asset: kind of diagnostic held by an asset with role diagnostic",
   "predictor": "asset: name of the predictor a diagnostic or predictor asset belongs to",
   "report_standard": "asset: reporting standard of an asset with role report (odmap, rmms)",
@@ -164,7 +166,9 @@ class SdmExtension(Generic[T], PropertiesExtension, ExtensionManagementMixin[Uni
   evaluation = _Field[Evaluation]("evaluation", FIELDS["evaluation"])
   sql_template = _Field[str]("sql_template", FIELDS["sql_template"])
   uncertainty_type = _Field[str]("uncertainty_type", FIELDS["uncertainty_type"])
+  uncertainty_level = _Field[float]("uncertainty_level", FIELDS["uncertainty_level"])
   of = _Field[str]("of", FIELDS["of"])
+  value_column = _Field[str]("value_column", FIELDS["value_column"])
   diagnostic = _Field[str]("diagnostic", FIELDS["diagnostic"])
   predictor = _Field[str]("predictor", FIELDS["predictor"])
   report_standard = _Field[str]("report_standard", FIELDS["report_standard"])

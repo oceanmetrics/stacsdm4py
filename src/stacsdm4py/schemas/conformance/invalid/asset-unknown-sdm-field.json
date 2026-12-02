@@ -53,7 +53,7 @@
       "roles": [
         "data"
       ],
-      "sdm:value_column": "value"
+      "sdm:colormap": "viridis"
     }
   }
 }

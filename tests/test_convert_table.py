@@ -106,6 +106,27 @@ def test_a_keyed_h3_table_gets_its_resolution_from_the_cells_and_is_sorted_by_ke
   assert not list((tmp_path / "t").glob("*.part"))
 
 
+def test_the_table_functions_check_and_return_the_value_column(tmp_path):
+  df = pd.DataFrame({"cell": H3_RES5, "mean": [0.5, 1.5, 2.5], "lo": [0.1, 1.0, 2.0]})
+  out = convert.keyed_table(df, "cell", "h3", value_column="mean", dst=tmp_path / "a.parquet")
+  assert out["sdm:value_column"] == "mean" and out["value_columns"] == [{"column": "mean"}]
+  several = ["mean", {"column": "lo", "uncertainty_type": "ci_lower", "uncertainty_level": 0.95}]
+  out = convert.keyed_table(df, "cell", "h3", value_column=several, dst=tmp_path / "b.parquet")
+  assert out["sdm:value_column"] == "mean" and [v["column"] for v in out["value_columns"]] == ["mean", "lo"]
+  assert "sdm:value_column" not in convert.keyed_table(df, "cell", "h3", dst=tmp_path / "c.parquet")
+  with pytest.raises(ValueError, match="density is not a column of the table"):
+    convert.keyed_table(df, "cell", "h3", value_column="density", dst=tmp_path / "d.parquet")
+  with pytest.raises(ValueError, match="cell holds the key"):
+    convert.keyed_table(df, "cell", "h3", value_column="cell", dst=tmp_path / "d.parquet")
+  assert not (tmp_path / "d.parquet").exists()   # refused before anything is written
+  out = convert.polygons_to_geoparquet(zones(), tmp_path / "z.parquet", value_column="score")
+  assert out["sdm:value_column"] == "score"
+  with pytest.raises(ValueError, match="geometry holds the key or the geometry"):
+    convert.polygons_to_geoparquet(zones(), tmp_path / "y.parquet", value_column="geometry")
+  with pytest.raises(ValueError, match="score is not a column of the table"):
+    convert.polygons_to_geoparquet(zones(), tmp_path / "y.parquet", columns=["zone"], value_column="score")
+
+
 def test_a_stated_resolution_must_match_the_cells_and_one_table_holds_one_resolution(tmp_path):
   df = pd.DataFrame({"cell": H3_RES5, "v": [1, 2, 3]})
   assert convert.keyed_table(df, "cell", "h3", 5, dst=tmp_path / "a.parquet")["sdm:spatial_key"]["resolution"] == 5

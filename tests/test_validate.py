@@ -224,10 +224,27 @@ def change(fn):
   (lambda i: i["assets"]["se"].update({"sdm:of": "nope"}), [("of-key", "/assets/se/sdm:of")]),
   (lambda i: i["properties"].pop("sdm:taxon"), [("taxon", "/properties/sdm:taxon")]),
   (lambda i: i["assets"]["data"].update({"sdm:h3_resolution": 5}), [("deprecated", "/assets/data/sdm:h3_resolution")]),
-  (lambda i: i["assets"]["data"].update({"sdm:spatial_key": {"column": "cell", "scheme": "h3"}}),
+  (lambda i: i["assets"]["data"].update({"sdm:spatial_key": {"column": "cell", "scheme": "h3"},
+                                         "sdm:value_column": "v"}),
    [("spatial-key", "/assets/data/sdm:spatial_key")]),
-  (lambda i: i["assets"]["data"].update({"sdm:spatial_key": {"column": "id", "scheme": "places"}}),
+  (lambda i: i["assets"]["data"].update({"sdm:spatial_key": {"column": "id", "scheme": "places"},
+                                         "sdm:value_column": "v"}),
    [("spatial-key", "/assets/data/sdm:spatial_key")]),
+  # the level of an interval bound or a quantile (1.1.0)
+  (lambda i: i["assets"]["se"].update({"sdm:uncertainty_type": "quantile"}), [("uncertainty-level", "/assets/se")]),
+  (lambda i: i["assets"]["se"].update({"sdm:uncertainty_level": 0.95}),
+   [("uncertainty-level-type", "/assets/se/sdm:uncertainty_level")]),
+  (lambda i: i["assets"]["data"].update({"sdm:uncertainty_level": 0.5}),
+   [("uncertainty-level-type", "/assets/data/sdm:uncertainty_level")]),
+  # the value column of a table asset (1.1.0)
+  (lambda i: i["assets"]["data"].update({"type": "application/vnd.apache.parquet"}), [("value-column", "/assets/data")]),
+  (lambda i: i["assets"]["se"].update({"table:columns": [{"name": "se", "type": "double"}]}),
+   [("value-column", "/assets/se")]),
+  (lambda i: i["assets"]["data"].update({"sdm:spatial_key": {"column": "cell", "scheme": "h3", "resolution": 5}}),
+   [("value-column", "/assets/data")]),
+  (lambda i: i["assets"]["data"].update({"type": "application/vnd.apache.parquet", "sdm:value_column": "p",
+                                         "table:columns": [{"name": "cell"}, {"name": "prob"}]}),
+   [("value-column-name", "/assets/data/sdm:value_column")]),
   (lambda i: i["assets"]["odmap"].pop("sdm:report_standard"), [("report-standard", "/assets/odmap")]),
   (lambda i: i["assets"].pop("odmap"), [("report", "/assets")]),
   (lambda i: i["assets"]["se"].pop("file:checksum"), [("checksum", "/assets")]),
@@ -236,6 +253,36 @@ def test_each_recommendation_not_followed_is_one_piece_of_advice_at_its_pointer(
   got = change(fn)
   assert [r for r, _ in got] == [r for r, _ in expected]
   assert all(want is None or ptr == want for (_, ptr), (_, want) in zip(got, expected))
+
+
+@pytest.mark.parametrize("fn", [
+  lambda i: i["assets"]["se"].update({"sdm:uncertainty_type": "ci_lower", "sdm:uncertainty_level": 0.95}),
+  lambda i: i["assets"]["se"].update({"sdm:uncertainty_type": "quantile", "sdm:uncertainty_level": 0.05}),
+  lambda i: i["assets"]["data"].update({"type": "application/vnd.apache.parquet", "sdm:value_column": "prob",
+                                        "table:columns": [{"name": "cell"}, {"name": "prob"}]}),
+  lambda i: i["assets"]["data"].update({"type": "application/vnd.apache.parquet", "sdm:value_column": "prob"}),
+  # a raster has bands, not a value column; a table that is not data (the item index, a taxa list) is not asked
+  lambda i: i["assets"]["data"].update({"type": "image/tiff; application=geotiff; profile=cloud-optimized"}),
+  lambda i: i["assets"].update(taxa={"href": "https://example.org/taxa.parquet", "roles": ["taxa"],
+                                     "type": "application/vnd.apache.parquet"}),
+])
+def test_the_level_and_the_value_column_used_as_the_specification_says_get_no_advice(fn):
+  assert change(fn) == []
+
+
+def test_the_value_column_is_not_asked_of_a_1_0_0_document():
+  sdm10 = s.describe("probability", "gam", "Example Marine Institute", taxon="Gadus morhua", version="1.0.0")
+  table = {"href": "https://example.org/cod.parquet", "roles": ["data"], "type": "application/vnd.apache.parquet"}
+  res = validate(make_item(sdm10, _spec.SDM_1_0_0, data=dict(table)), core=False)
+  assert res.ok and "value-column" not in rules(res)   # 1.0.0 has no such field
+  assert "value-column" in rules(validate(make_item(data=dict(table)), core=False))
+
+
+def test_the_specifications_own_fixtures_for_the_two_fields_get_none_of_this_advice():
+  for name in ("valid/item-value-column.json", "valid/item-uncertainty-level.json"):
+    res = validate(json.loads((_spec.conformance_dir() / name).read_text()), core=False)
+    assert res.ok and not {"value-column", "value-column-name", "uncertainty-level", "uncertainty-level-type"} & set(
+      rules(res)), (name, res.summary())
 
 
 def test_advice_for_multi_taxon_surfaces_and_a_describedby_link():

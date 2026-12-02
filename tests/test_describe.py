@@ -101,6 +101,49 @@ def test_describe_asset_needs_no_required_field_and_checks_the_asset_vocabularie
     d.describe_asset(diagnostic="")
 
 
+def test_describe_asset_takes_the_value_column_and_the_uncertainty_level():
+  assert d.describe_asset(value_column="density") == {"sdm:value_column": "density"}
+  assert d.describe_asset(uncertainty_type="ci_lower", uncertainty_level=0.95, of="data", value_column="lo") == {
+    "sdm:uncertainty_type": "ci_lower", "sdm:uncertainty_level": 0.95, "sdm:of": "data", "sdm:value_column": "lo"}
+  assert d.describe_asset(uncertainty_type="quantile", uncertainty_level=0.05)["sdm:uncertainty_level"] == 0.05
+  for bad in (0, 1, 95, -0.1, "0.95"):   # a proportion above 0 and below 1, not a percentage
+    with pytest.raises(DescribeError) as e:
+      d.describe_asset(uncertainty_type="ci_upper", uncertainty_level=bad)
+    assert e.value.issues[0][0] == "/sdm:uncertainty_level"
+  with pytest.raises(DescribeError) as e:
+    d.describe_asset(value_column="")
+  assert e.value.issues[0][0] == "/sdm:value_column"
+  # which type a level accompanies is advice of validate(), not a rule of the schema
+  assert d.describe_asset(uncertainty_type="se", uncertainty_level=0.9)["sdm:uncertainty_level"] == 0.9
+  # both fields are 1.1.0 additions
+  for kw in ({"value_column": "v"}, {"uncertainty_type": "ci_lower", "uncertainty_level": 0.9}):
+    with pytest.raises(DescribeError):
+      d.describe_asset(version="1.0.0", **kw)
+
+
+def test_value_columns_lists_one_entry_per_asset_and_refuses_what_cannot_be_listed():
+  assert d.value_columns("density") == [{"column": "density"}]
+  got = d.value_columns(["mean", {"column": "lo", "uncertainty_type": "ci_lower", "uncertainty_level": 0.95},
+                         {"column": "se", "uncertainty_type": "se", "of": "mean", "key": "mean_se", "title": "SE"}],
+                        columns=["cell", "mean", "lo", "se"], reserved=["cell"])
+  assert got == [{"column": "mean"}, {"column": "lo", "uncertainty_type": "ci_lower", "uncertainty_level": 0.95},
+                 {"column": "se", "uncertainty_type": "se", "of": "mean", "key": "mean_se", "title": "SE"}]
+  assert d.value_columns(got) == got   # what a table function returns is taken as is
+  for bad, says in [
+    ([], "name the column"), ("", "column name"), ([3], "column name"), (["a", "a"], "listed twice"),
+    ([{"column": "a", "level": 0.9}], "unknown key level"),
+    ([{"column": "lo", "uncertainty_type": "ci_lower"}], "first entry is the data column"),
+    (["a", {"column": "b", "uncertainty_level": 0.9}], "give its uncertainty_type"),
+    (["a", {"column": "b", "uncertainty_type": "se", "of": "c"}], "of 'c' is not a data column listed"),
+  ]:
+    with pytest.raises(ValueError, match=says):
+      d.value_columns(bad)
+  with pytest.raises(ValueError, match="nope is not a column of the table"):
+    d.value_columns("nope", columns=["cell", "v"])
+  with pytest.raises(ValueError, match="cell holds the key or the geometry"):
+    d.value_columns("cell", columns=["cell", "v"], reserved=["cell"])
+
+
 def test_normalize_method_maps_known_spellings_and_keeps_an_unknown_name_as_a_slug():
   assert [d.normalize_method(m) for m in ("MaxEnt", "maxnet", "Random Forest", "GBM", "Generalized  Additive Model",
                                           "Point-Process Model")] == \

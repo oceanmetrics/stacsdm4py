@@ -93,6 +93,15 @@ def test_item_from_a_keyed_table(capsys, tmp_path):
   item = json.loads(out)
   assert code == 0 and item["assets"]["data"]["sdm:spatial_key"] == {"column": "cell", "scheme": "h3", "resolution": 5}
   assert item["bbox"] == [-123.0, 37.0, -121.0, 38.0]
+  assert "sdm:value_column" not in item["assets"]["data"]
+  code, out, _ = run(capsys, "item", kt["path"], "--response-type", "density", "--method", "dsm",
+                     "--source-authority", "Example Agency", "--key", "cell", "--scheme", "h3", "--value-column", "v",
+                     "--bbox", "-123", "37", "-121", "38", "--datetime", "2019-01-01T00:00:00Z")
+  assert code == 0 and json.loads(out)["assets"]["data"]["sdm:value_column"] == "v"
+  code, _, err = run(capsys, "item", kt["path"], "--response-type", "density", "--method", "dsm",
+                     "--source-authority", "Example Agency", "--key", "cell", "--scheme", "h3", "--value-column", "x",
+                     "--bbox", "-123", "37", "-121", "38", "--datetime", "2019-01-01T00:00:00Z")
+  assert code == 2 and "x is not a column of the table" in err
 
 
 @pytest.fixture

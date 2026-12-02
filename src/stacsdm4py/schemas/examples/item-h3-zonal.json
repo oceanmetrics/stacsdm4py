@@ -44,7 +44,7 @@
     "start_datetime": "2003-01-01T00:00:00Z",
     "end_datetime": "2019-12-31T23:59:59Z",
     "title": "Density of Stenella frontalis (Atlantic spotted dolphin) by H3 cell and by place",
-    "description": "Illustrative keyed tables: the same density surface summarised to H3 cells and to the places of a gazetteer. Neither table has a geometry column; sdm:spatial_key names the identifier column and says where the geometry comes from. All hrefs are placeholders.",
+    "description": "Illustrative keyed tables: the same density surface summarised to H3 cells and to the places of a gazetteer. Neither table has a geometry column; sdm:spatial_key names the identifier column and says where the geometry comes from, and sdm:value_column names the column that holds the value. The H3 table also holds the bounds of a 95% confidence interval as two more columns: each is an uncertainty asset with the same href as the data asset and its own sdm:value_column. All hrefs are placeholders.",
     "sdm:response_type": "density",
     "sdm:value_unit": "animals_km2",
     "sdm:method": "density_surface_model",
@@ -80,6 +80,7 @@
         "scheme": "h3",
         "resolution": 5
       },
+      "sdm:value_column": "value",
       "table:columns": [
         {
           "name": "h3",
@@ -90,8 +91,52 @@
           "name": "value",
           "type": "double",
           "description": "mean density (animals_km2)"
+        },
+        {
+          "name": "ci_lower",
+          "type": "double",
+          "description": "lower bound of the 95% confidence interval of the mean density (animals_km2)"
+        },
+        {
+          "name": "ci_upper",
+          "type": "double",
+          "description": "upper bound of the 95% confidence interval of the mean density (animals_km2)"
         }
       ]
+    },
+    "h3_ci_lower": {
+      "href": "https://example.org/sdm/stenella_frontalis/density_h3_res5.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "uncertainty"
+      ],
+      "title": "Lower bound of the 95% confidence interval of the mean density per H3 cell (a column of the same file)",
+      "sdm:uncertainty_type": "ci_lower",
+      "sdm:uncertainty_level": 0.95,
+      "sdm:of": "h3",
+      "sdm:spatial_key": {
+        "column": "h3",
+        "scheme": "h3",
+        "resolution": 5
+      },
+      "sdm:value_column": "ci_lower"
+    },
+    "h3_ci_upper": {
+      "href": "https://example.org/sdm/stenella_frontalis/density_h3_res5.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "uncertainty"
+      ],
+      "title": "Upper bound of the 95% confidence interval of the mean density per H3 cell (a column of the same file)",
+      "sdm:uncertainty_type": "ci_upper",
+      "sdm:uncertainty_level": 0.95,
+      "sdm:of": "h3",
+      "sdm:spatial_key": {
+        "column": "h3",
+        "scheme": "h3",
+        "resolution": 5
+      },
+      "sdm:value_column": "ci_upper"
     },
     "places": {
       "href": "https://example.org/sdm/stenella_frontalis/density_by_sanctuary.parquet",
@@ -105,6 +150,7 @@
         "scheme": "places",
         "href": "https://example.org/places/marine_sanctuaries.parquet"
       },
+      "sdm:value_column": "value",
       "table:columns": [
         {
           "name": "place_id",

@@ -117,6 +117,71 @@ def test_an_item_from_geoparquet_takes_the_bbox_and_columns_from_the_file(tmp_pa
   assert validate(item, core=False).ok
 
 
+def test_a_table_asset_names_its_value_column(tmp_path):
+  kt = convert.keyed_table(pd.DataFrame({"cell": H3_RES5, "density": [0.5, 1.5, 2.5]}), "cell", "h3",
+                           value_column="density", dst=tmp_path / "density.parquet")
+  sdm = s.describe("density", "density_surface_model", "Example Agency", value_unit="animals_km2")
+  item = s.item_from_table(kt["path"], sdm, spatial_key=kt["sdm:spatial_key"], value_column=kt["sdm:value_column"],
+                           bbox=[-123, 37, -121, 38], **WHEN)
+  assert item["assets"]["data"]["sdm:value_column"] == "density" and list(item["assets"]) == ["data"]
+  res = validate(item, core=False)
+  assert res.ok and "value-column" not in [a.rule for a in res.advice]
+  # without it the Item is valid, and advice asks for the column
+  bare = s.item_from_table(kt["path"], sdm, spatial_key=kt["sdm:spatial_key"], bbox=[-123, 37, -121, 38], **WHEN)
+  res = validate(bare, core=False)
+  assert res.ok and [(a.rule, a.pointer) for a in res.advice if a.rule == "value-column"] == [
+    ("value-column", "/assets/data")]
+  # polygons
+  out = convert.polygons_to_geoparquet(zones(), tmp_path / "zones.parquet", value_column="score")
+  item = s.item_from_table(out["path"], s.describe("range", "expert_range", "Example Agency"),
+                           value_column=out["value_columns"], **WHEN)
+  assert item["assets"]["data"]["sdm:value_column"] == "score" and validate(item, core=False).ok
+  for bad, says in (("nope", "nope is not a column of the table"), ("geometry", "holds the key or the geometry")):
+    with pytest.raises(ValueError, match=says):
+      s.item_from_table(out["path"], s.describe("range", "expert_range", "Example Agency"), value_column=bad, **WHEN)
+  # the field is a 1.1.0 addition: a 1.0.0 Item cannot carry it
+  with pytest.raises(Exception, match="sdm:value_column"):
+    s.item_from_table(out["path"], s.describe("range", "expert_range", "Example Agency", version="1.0.0"),
+                      value_column="score", sdm_version="1.0.0", **WHEN)
+
+
+def test_a_table_with_a_value_and_its_interval_is_listed_once_per_column(tmp_path):
+  """as the specification's examples/item-h3-zonal.json: a mean and the two bounds of its interval, one file."""
+  df = pd.DataFrame({"cell": H3_RES5, "mean": [0.5, 1.5, 2.5], "lo": [0.1, 1.0, 2.0], "hi": [0.9, 2.0, 3.0],
+                     "n": [3.0, 4.0, 5.0]})
+  kt = convert.keyed_table(df, "cell", "h3", dst=tmp_path / "density.parquet", value_column=[
+    "mean", {"column": "lo", "uncertainty_type": "ci_lower", "uncertainty_level": 0.95},
+    {"column": "hi", "uncertainty_type": "ci_upper", "uncertainty_level": 0.95, "title": "upper bound, 95% CI"},
+    {"column": "n", "key": "effort"}])
+  sdm = s.describe("density", "density_surface_model", "Example Agency", value_unit="animals_km2")
+  item = s.item_from_table(kt["path"], sdm, spatial_key=kt["sdm:spatial_key"], value_column=kt["value_columns"],
+                           bbox=[-123, 37, -121, 38], **WHEN)
+  assets = item["assets"]
+  assert list(assets) == ["data", "data_lo", "data_hi", "effort"]
+  assert len({a["href"] for a in assets.values()}) == 1 and {a["type"] for a in assets.values()} == {
+    "application/vnd.apache.parquet"}
+  assert assets["data"]["sdm:value_column"] == "mean" and assets["data"]["roles"] == ["data"]
+  key = {"column": "cell", "scheme": "h3", "resolution": 5}
+  lo = assets["data_lo"]
+  assert {k: v for k, v in lo.items() if k.startswith("sdm:")} == {
+    "sdm:uncertainty_type": "ci_lower", "sdm:uncertainty_level": 0.95, "sdm:of": "data", "sdm:value_column": "lo",
+    "sdm:spatial_key": key}
+  assert lo["roles"] == ["uncertainty"] and "a column of the same file" in lo["title"]
+  assert assets["data_hi"]["title"] == "upper bound, 95% CI" and assets["data_hi"]["sdm:uncertainty_type"] == "ci_upper"
+  assert assets["effort"]["roles"] == ["data"] and assets["effort"]["sdm:value_column"] == "n"
+  assert "sdm:of" not in assets["effort"] and "table:columns" in assets["data"]
+  res = validate(item, core=False)
+  assert res.ok and not {"value-column", "value-column-name", "uncertainty-level", "uncertainty-level-type",
+                         "uncertainty-of", "of-key"} & {a.rule for a in res.advice}, res.summary()
+  # an uncertainty column of a second data column names that asset in sdm:of
+  item = s.item_from_table(kt["path"], sdm, spatial_key=kt["sdm:spatial_key"], bbox=[-123, 37, -121, 38], **WHEN,
+                           value_column=["mean", "n", {"column": "lo", "uncertainty_type": "sd", "of": "n"}])
+  assert item["assets"]["data_lo"]["sdm:of"] == "data_n" and "sdm:uncertainty_level" not in item["assets"]["data_lo"]
+  with pytest.raises(ValueError, match="asset key 'data' is taken"):
+    s.item_from_table(kt["path"], sdm, spatial_key=kt["sdm:spatial_key"], bbox=[-123, 37, -121, 38], **WHEN,
+                      value_column=["mean", {"column": "n", "key": "data"}])
+
+
 def test_an_item_from_a_keyed_table_declares_the_spatial_key_and_needs_a_bbox(tmp_path):
   kt = convert.keyed_table(pd.DataFrame({"cell": H3_RES5, "density": [0.5, 1.5, 2.5]}), "cell", "h3",
                            dst=tmp_path / "density.parquet")

@@ -18,9 +18,9 @@ def _doc(f):
   return json.loads((_spec.conformance_dir() / f["path"]).read_text())
 
 
-def test_the_manifest_lists_62_fixtures_and_the_three_bundled_schemas():
-  assert len(FIXTURES) == 62
-  assert sum(f["valid"] for f in FIXTURES) == 15 and sum(not f["valid"] for f in FIXTURES) == 47
+def test_the_manifest_lists_70_fixtures_and_the_three_bundled_schemas():
+  assert len(FIXTURES) == 70
+  assert sum(f["valid"] for f in FIXTURES) == 17 and sum(not f["valid"] for f in FIXTURES) == 53
   assert set(MANIFEST["schemas"]) == set(_spec.SCHEMAS)
   for key, s in MANIFEST["schemas"].items():
     assert _spec.identifier(key) == s["id"]

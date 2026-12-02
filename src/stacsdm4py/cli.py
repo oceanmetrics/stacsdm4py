@@ -64,7 +64,8 @@ def _item(a) -> int:
     if a.key:
       from .describe import spatial_key
       sk = spatial_key(a.key, a.scheme, a.resolution, a.key_href)
-    item = assemble.item_from_table(path, sdm, spatial_key=sk, bbox=a.bbox, pmtiles=a.pmtiles, **common)
+    item = assemble.item_from_table(path, sdm, spatial_key=sk, bbox=a.bbox, pmtiles=a.pmtiles,
+                                    value_column=a.value_column or None, **common)
   text = json.dumps(item, indent=2, ensure_ascii=False) + "\n"
   if a.out:
     Path(a.out).write_text(text)
@@ -165,6 +166,8 @@ def parser() -> argparse.ArgumentParser:
   i.add_argument("--scheme", help="keyed table: h3, s2, places, grid, ...")
   i.add_argument("--resolution", type=int)
   i.add_argument("--key-href", help="keyed table: where the geometries live")
+  i.add_argument("--value-column", action="append",
+                 help="table: the column that holds the value (repeat for further data columns, one asset each)")
   i.add_argument("--bbox", type=float, nargs=4, metavar=("W", "S", "E", "N"))
   i.add_argument("--pmtiles", help="polygons: the PMTiles file for display")
   i.add_argument("-o", "--out", help="write the Item here (default: stdout)")
