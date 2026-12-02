@@ -27,6 +27,12 @@ First version. Tooling for the `stac-sdm` STAC extension, versions 1.0.0 and 1.1
 - Assets that share one `href` are one file: the hosted publish sends it once, as the part of the first of their
   keys, and counts it once against the quota and the per-item limit; a folder, an object store and a STAC API
   already got it once.
+- Hosted publish, after a run against the real API: an item larger than the quota is `QuotaExceeded` (402), and
+  `too_large` (413) only when the per-item ceiling is below the quota; sizes read in MB of 1024 * 1024 bytes; item
+  ids, asset keys and file names start with a letter or digit, as the API requires; `publish(quota_check=False)`
+  (`stacsdm publish --no-quota-check`) leaves the size check to the API; the check allows 2048 bytes an Item for
+  what the API adds; `bytes` of the result is the API's figure (`estimated_bytes` the client's); a `collection`
+  part over 256 KiB is not sent, and `notes` says so.
 - `harvest()`: a federation ledger from a registry of nodes.
 - `SdmExtension`, the pystac extension class.
 - The `stacsdm` command: `validate`, `cog`, `item`, `publish`, `harvest`, `odmap`.

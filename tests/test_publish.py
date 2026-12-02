@@ -306,6 +306,7 @@ class Hosted:
                     "curator": False, "plan_status": None, "upgrade_url": "https://example.org/plans", **account}
     self.requests, self.puts, self.respond = [], [], None
     self.busy, self.retry_after = 0, "2"   # answer 409 publish_in_progress to the next `busy` PUT/DELETE requests
+    self.adds = 0   # bytes the API adds to each stored Item (absolute hrefs, sizes, checksums)
 
   def __call__(self, request: httpx.Request) -> httpx.Response:
     path = request.url.path.removeprefix("/v1/")
@@ -334,7 +335,7 @@ class Hosted:
       if self.respond is not None:
         return self.respond
       item = json.loads(parts[0][3])
-      size = sum(len(p[3]) for p in parts if p[0] == "item" or p[0].startswith("asset:"))
+      size = sum(len(p[3]) for p in parts if p[0] == "item" or p[0].startswith("asset:")) + self.adds
       self.account["used_bytes"] += size
       base = f"https://storage.example.org/atlas/community/{path.removeprefix('collections/')}"
       return httpx.Response(200, json={
@@ -423,7 +424,9 @@ def test_the_quota_is_checked_before_anything_is_uploaded_and_counts_the_item_js
                           ensure_ascii=False).encode())
   item_b = len(json.dumps({**json.loads((tree / "cod" / "items" / "b.json").read_text()), "collection": "cod"},
                           ensure_ascii=False).encode())
-  need = 1500 + item_a + item_b   # the two asset files of a, the two Item documents; b's external asset costs nothing
+  # the two asset files of a, the two Item documents (b's external asset costs nothing), and the allowance for what
+  # the API adds to each stored Item
+  need = 1500 + item_a + item_b + 2 * pub.ITEM_ALLOWANCE
   quota = 10 * 1024 * 1024
   server = Hosted(used_bytes=quota - need + 1)
   with pytest.raises(QuotaExceeded) as e:
@@ -478,7 +481,7 @@ def test_a_413_from_the_api_is_too_large_with_the_limit(tree):
                                              "max_item_bytes": 94371840})
   with pytest.raises(HostedError) as e:
     hosted(tree, server)
-  assert (e.value.status, e.value.error) == (413, "too_large") and "94.4 MB" in str(e.value)
+  assert (e.value.status, e.value.error) == (413, "too_large") and "90.0 MB" in str(e.value)
   assert e.value.payload["max_item_bytes"] == 94371840
 
 
@@ -512,6 +515,10 @@ def test_a_422_lists_the_problems_from_details_or_from_the_error_lines(tree):
   ("Ada", "cod", "a", "user name 'Ada'"),
   ("ada", "cod", "a b", "item id 'a b'"),
   ("ada", "cod", "a..b", "item id"),
+  ("ada", "cod", "_a", "item id '_a'.*starting with a letter or digit"),
+  ("ada", "cod", ".a", "item id"),
+  ("ada", "cod", "-a", "item id"),
+  ("ada", "cod", "a" * 161, "item id"),
   ("ada", "v1", "a", "collection name 'v1' is 'v' and digits alone"),
   ("ada", "cod", "V20261101", "item name 'V20261101' is 'v' and digits alone"),
   ("v2", "cod", "a", "user name 'v2'"),
@@ -581,6 +588,136 @@ def test_the_hosted_media_types_go_by_declared_type_or_extension_and_external_as
   assert out["items"][0]["bytes"] == 1500 + 6 * 7 + len(server.puts[0][1][0][3])
 
 
+# ---- found by a run against the real API (platform workers/publish docs/local-e2e.md) ----
+
+def test_the_patterns_are_the_apis_own():
+  """src/paths.ts of the Worker: ITEM, ASSET_KEY and FILE each start with a letter or digit."""
+  assert pub.SLUG_RE.pattern == r"^[a-z0-9](?:[a-z0-9_.-]{0,62}[a-z0-9])?$"
+  assert pub.ITEM_RE.pattern == r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,159}$"
+  assert pub.ASSET_KEY_RE.pattern == r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$"
+  assert pub.FILE_RE.pattern == r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+  check_names("ada", "cod", "a" * 160)
+  check_names("ada", "cod", "0.cod_2019-01")
+
+
+@pytest.mark.parametrize("key, name, says", [
+  ("_fig", "rc.png", "asset key '_fig'.*starting with a letter or digit"),
+  (".fig", "rc.png", "asset key"), ("-fig", "rc.png", "asset key"), (":fig", "rc.png", "asset key"),
+  ("k" * 65, "rc.png", "asset key"),
+  ("fig", "_rc.png", "file name '_rc.png'.*starting with a letter or digit"),
+  ("fig", "response curve.png", "file name"), ("fig", "r" * 125 + ".png", "file name"),
+])
+def test_an_asset_key_or_file_name_the_api_refuses_is_refused_first(tree, key, name, says):
+  add_asset(tree, key, name, b"x")
+  server = Hosted()
+  with pytest.raises(HostedError, match=says) as e:
+    hosted(tree, server)
+  assert (e.value.status, e.value.error) == (422, "invalid_item") and server.puts == []
+
+
+def test_asset_keys_and_file_names_the_api_takes_pass(tree):
+  add_asset(tree, "fig:1.a_b-c", "0rc_1.a-b.png", b"x")
+  add_asset(tree, "k" * 64, "r" * 124 + ".png", b"x")
+  assert len(hosted(tree, Hosted())["items"]) == 2
+
+
+def test_sizes_read_in_the_unit_the_api_names_its_plans_in():
+  assert pub._mb(10 * 1024 * 1024) == "10.0 MB" and pub._mb(90 * 1024 * 1024) == "90.0 MB"
+  assert pub._mb(15_000_000) == "14.3 MB" and pub._mb(1500) == "1500 bytes" and pub._mb(104857) == "104857 bytes"
+  assert pub._mb(104858) == "0.1 MB"
+
+
+def test_an_item_larger_than_the_quota_is_a_quota_matter_not_too_large():
+  """regression: `max_item_bytes` of GET /me is the smaller of the per-item ceiling and the quota. A 15 MB item on
+  the 10 MB plan was refused as 413 too_large ("the limit for one item is 10.5 MB", no upgrade_url); the API and
+  the R client say 402 quota exceeded."""
+  mib = 1024 * 1024
+  free = {"tier": "free", "quota_bytes": 10 * mib, "used_bytes": 0, "max_item_bytes": 10 * mib, "unlimited": False,
+          "upgrade_url": "https://example.org/plans"}
+  with pytest.raises(QuotaExceeded) as e:
+    check_quota({"cog": 15_000_000}, free)
+  assert (e.value.status, e.value.error, e.value.upgrade_url) == (402, "quota_exceeded", "https://example.org/plans")
+  assert "14.3 MB" in str(e.value) and "10.0 MB quota" in str(e.value) and "https://example.org/plans" in str(e.value)
+  # the ceiling is the limit only when it is below the quota (a paid plan, or an unlimited account)
+  paid = {**free, "tier": "pro", "quota_bytes": 1024 * mib, "max_item_bytes": 90 * mib}
+  with pytest.raises(HostedError) as e:
+    check_quota({"cog": 95 * mib}, paid)
+  assert (e.value.status, e.value.error) == (413, "too_large") and "90.0 MB" in str(e.value)
+  assert not isinstance(e.value, QuotaExceeded)
+  check_quota({"cog": 80 * mib}, paid)
+  # over both: the API tests the ceiling before the room, and so does the client
+  with pytest.raises(HostedError, match="too_large"):
+    check_quota({"cog": 95 * mib}, {**paid, "used_bytes": 1000 * mib})
+  with pytest.raises(QuotaExceeded):
+    check_quota({"cog": 80 * mib}, {**paid, "used_bytes": 1000 * mib})
+  with pytest.raises(HostedError, match="too_large"):
+    check_quota({"cog": 95 * mib}, {**paid, "unlimited": True, "quota_bytes": 9007199254740991})
+  with pytest.raises(HostedError, match="too_large"):   # no quota in the answer: max_item_bytes is the ceiling
+    check_quota({"cog": 95 * mib}, {"max_item_bytes": 90 * mib})
+
+
+def test_the_check_before_upload_allows_for_what_the_api_adds_to_the_stored_item(tree):
+  estimate = hosted(tree, Hosted(), dry_run=True)["bytes"]
+  assert pub.ITEM_ALLOWANCE == 2048
+  # room for the Items as sent, not for the larger ones the API stores: refused before upload
+  with pytest.raises(QuotaExceeded) as e:
+    hosted(tree, Hosted(quota_bytes=estimate + 2 * pub.ITEM_ALLOWANCE - 1))
+  assert e.value.needed_bytes == estimate + 2 * pub.ITEM_ALLOWANCE and "need about" in str(e.value)
+  check_quota({"a": 100}, {"quota_bytes": 100, "used_bytes": 0})   # the allowance is the caller's to give
+  with pytest.raises(QuotaExceeded):
+    check_quota({"a": 100}, {"quota_bytes": 100, "used_bytes": 0}, allowance=1)
+
+
+def test_bytes_of_the_result_is_what_the_api_says_it_stored(tree):
+  server = Hosted()
+  server.adds = 1100   # the stored Item is larger than the one sent
+  out = hosted(tree, server)
+  assert out["bytes"] == sum(i["bytes"] for i in out["items"]) == out["estimated_bytes"] + 2 * 1100
+  assert out["bytes"] == server.account["used_bytes"] == out["used_bytes"]
+  dry = hosted(tree, Hosted(), dry_run=True)
+  assert dry["bytes"] == dry["estimated_bytes"] == out["estimated_bytes"] and dry["notes"] == []
+
+
+def test_the_quota_check_can_be_left_to_the_api(tree):
+  small = dict(quota_bytes=1000, used_bytes=0, max_item_bytes=1000)
+  server = Hosted(**small)
+  with pytest.raises(QuotaExceeded, match="Nothing was uploaded"):
+    hosted(tree, server)
+  assert server.puts == []
+  # quota_check=False: the request is made, and the answer is the API's own 402
+  server = Hosted(**small)
+  server.respond = httpx.Response(402, json={"error": "quota_exceeded", "message": "publishing 4000 bytes would pass "
+                                             "the free plan's quota of 1000 bytes (0 in use)", "quota_bytes": 1000,
+                                             "used_bytes": 0, "bytes": 4000, "tier": "free",
+                                             "upgrade_url": "https://example.org/plans"})
+  with pytest.raises(QuotaExceeded) as e:
+    hosted(tree, server, quota_check=False)
+  assert len(server.puts) == 1 and "would pass the free plan's quota" in str(e.value)
+  assert e.value.upgrade_url == "https://example.org/plans" and "Nothing was uploaded" not in str(e.value)
+  # and an account the check would wrongly stop (a re-publish that replaces what is stored) goes through
+  assert len(hosted(tree, Hosted(**small), quota_check=False)["items"]) == 2
+
+
+def test_a_collection_part_over_256_kib_is_left_out_and_said(tree):
+  path = tree / "cod" / "collection.json"
+  coll = json.loads(path.read_text())
+  coll["summaries"] = {"note": ["x" * (pub.COLLECTION_MAX_BYTES - 2000)]}
+  path.write_text(json.dumps(coll))
+  server = Hosted()
+  out = hosted(tree, server)   # still under the limit: sent, nothing to say
+  assert [name for name, *_ in server.puts[0][1]][:2] == ["item", "collection"] and out["notes"] == []
+  assert len(server.puts[0][1][1][3]) <= pub.COLLECTION_MAX_BYTES == 262144
+  coll["summaries"]["note"] = ["x" * (pub.COLLECTION_MAX_BYTES + 1)]
+  path.write_text(json.dumps(coll))
+  server = Hosted()
+  with pytest.warns(UserWarning, match=r"collection cod: .*262144 bytes \(256 KiB\) the API reads, so it is not sent"):
+    out = hosted(tree, server)
+  assert [[name for name, *_ in parts][:2] for _, parts in server.puts] == [["item", "asset:data"], ["item"]]
+  assert len(out["items"]) == 2 and len(out["notes"]) == 1 and "collection cod" in out["notes"][0]
+  with pytest.warns(UserWarning, match="not sent"):   # a dry run says it too
+    assert len(hosted(tree, Hosted(), dry_run=True)["notes"]) == 1
+
+
 # ---- assets that share one file (a table listed once per value column) ----
 
 def share(tree):
@@ -623,16 +760,17 @@ def test_a_shared_file_counts_once_against_the_quota_and_the_item_ceiling(tree):
   b = len(json.dumps({**json.loads((tree / "cod" / "items" / "b.json").read_text()), "collection": "cod"},
                      ensure_ascii=False).encode())
   # room for the table once (and item b), not three times: accepted
-  out = hosted(tree, Hosted(quota_bytes=once + b), dry_run=True)
+  room = once + b + 2 * pub.ITEM_ALLOWANCE
+  out = hosted(tree, Hosted(quota_bytes=room), dry_run=True)
   assert out["items"][0] == {"item_id": "a", "collection": "cod", "bytes": once, "assets": ["data", "table"]}
-  assert len(hosted(tree, Hosted(quota_bytes=once + b))["items"]) == 2
+  assert len(hosted(tree, Hosted(quota_bytes=room))["items"]) == 2
   with pytest.raises(QuotaExceeded) as e:
-    hosted(tree, Hosted(quota_bytes=once + b - 1))
-  assert e.value.needed_bytes == once + b
+    hosted(tree, Hosted(quota_bytes=room - 1))
+  assert e.value.needed_bytes == room
   # the per-item ceiling too
-  assert len(hosted(tree, Hosted(max_item_bytes=once))["items"]) == 2
+  assert len(hosted(tree, Hosted(max_item_bytes=once + pub.ITEM_ALLOWANCE))["items"]) == 2
   with pytest.raises(HostedError, match="too_large"):
-    hosted(tree, Hosted(max_item_bytes=once - 1))
+    hosted(tree, Hosted(max_item_bytes=once + pub.ITEM_ALLOWANCE - 1))
   # every sharing asset is still checked: a key or a type the API refuses stops the publish
   item["assets"]["table hi"] = item["assets"].pop("table_hi")
   ipath.write_text(json.dumps(item))

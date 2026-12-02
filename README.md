@@ -197,7 +197,11 @@ The hosted API needs a token, from the argument or the environment variable `STA
 checks what the API would refuse: names (lower-case slugs, not `v<digits>` alone), media types (COG, Parquet, PMTiles,
 PNG, SVG, PDF, JSON, CSV; an asset with an `https://` href stays where it is and costs nothing), the per-item limit and
 the quota (asset files plus the Item JSON), and raises `QuotaExceeded` or `HostedError` with the numbers. A file
-that several assets share (one table, an asset per value column) is sent and counted once. The API
+that several assets share (one table, an asset per value column) is sent and counted once. The check is an estimate:
+the API stores a larger Item than the one sent (absolute hrefs, sizes, checksums), so 2048 bytes are allowed for each,
+and a re-publish is counted in full although the API first releases what it replaces. The API's figures are the ones
+that hold: `bytes` of the result is what it says it stored, and `quota_check=False` (`--no-quota-check`) leaves the
+answer to it. A `collection` part over 256 KiB, the most the API reads, is not sent, and `notes` says so. The API
 takes one publish or delete per account at a time: while it answers 409 `publish_in_progress` the client waits (its
 `Retry-After`, doubled each time) and sends the Item again, `tries=3` times in all, then raises `HostedError`.
 

@@ -19,6 +19,7 @@ import re
 import shutil
 import tempfile
 import time
+import warnings
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 from urllib.parse import quote, urlparse
@@ -67,7 +68,9 @@ class QuotaExceeded(HostedError):
 
 
 def _mb(n: int | float) -> str:
-  return f"{n / 1e6:.1f} MB" if n >= 1e5 else f"{int(n)} bytes"
+  """a size for a message, in the unit the API names its plans in: 1 MB is 1024 * 1024 bytes (the 10 MB plan is
+  10485760 bytes and reads "10.0 MB")."""
+  return f"{n / 1024 ** 2:.1f} MB" if n >= 0.1 * 1024 ** 2 else f"{int(n)} bytes"
 
 
 # ---- the tree to publish ----
@@ -334,7 +337,14 @@ def _raise_api(r, what: str) -> None:
 # ---- the hosted Ocean Metrics API ----
 
 SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_.-]{0,62}[a-z0-9])?$")
-ITEM_RE = re.compile(r"^[A-Za-z0-9_.-]{1,160}$")
+# the patterns of the API (platform workers/publish src/paths.ts): each starts with a letter or digit
+ITEM_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,159}$")
+ASSET_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$")
+FILE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+COLLECTION_MAX_BYTES = 256 * 1024   # the largest `collection` part the API reads
+# the API stores a larger Item than the one sent (absolute hrefs, sizes, checksums, links: about 0.7 to 1.3 kB more
+# in a run against the real server), so the size check before upload adds this much to every Item
+ITEM_ALLOWANCE = 2048
 VERSION_FOLDER_RE = re.compile(r"^v\d+$", re.IGNORECASE)
 MAX_ASSETS = 50
 # what the hosted API stores: media type -> the file extensions it goes with
@@ -489,7 +499,7 @@ def rotate_token(token: str | None = None, api: str | None = None, client=None) 
 def check_names(user: str, collection: str, item: str) -> None:
   """the naming rules of the hosted API, checked before anything is sent: `user` and `collection` are lower-case
   slugs (`a-z 0-9 _ . -`, at most 64, starting and ending with a letter or digit, no `..`, no `--`); `item` is
-  `A-Z a-z 0-9 _ . -`, at most 160, no `..`; none of the three is `v<digits>` alone (`v1`, `v20261101`), a name the
+  `A-Z a-z 0-9 _ . -`, at most 160, starting with a letter or digit, no `..`; none of the three is `v<digits>` alone (`v1`, `v20261101`), a name the
   storage keeps for immutable versioned folders. Raises `HostedError` (`bad_path`) naming the offender."""
   for kind, name in (("user", user), ("collection", collection)):
     if not isinstance(name, str) or not SLUG_RE.match(name) or ".." in name or "--" in name:
@@ -499,7 +509,7 @@ def check_names(user: str, collection: str, item: str) -> None:
                         "Nothing was uploaded.")
   if not isinstance(item, str) or not ITEM_RE.match(item) or ".." in item:
     raise HostedError(400, "bad_path", f"item id {item!r} cannot be published: use letters, digits, '_', '.', '-' "
-                      "(at most 160, no '..'). Nothing was uploaded.")
+                      "(at most 160, starting with a letter or digit, no '..'). Nothing was uploaded.")
   for kind, name in (("user", user), ("collection", collection), ("item", item)):
     if VERSION_FOLDER_RE.match(name):
       raise HostedError(400, "bad_path", f"{kind} name {name!r} is 'v' and digits alone, which the storage keeps for "
@@ -564,13 +574,18 @@ def hosted_assets(item: Mapping, item_path: Path) -> dict[str, tuple[Path, str]]
     href = a.get("href") if isinstance(a, Mapping) else None
     if not isinstance(href, str) or has_scheme(href):
       continue
-    if not re.match(r"^[A-Za-z0-9_.:-]{1,64}$", str(k)):
+    if not ASSET_KEY_RE.match(str(k)):
       raise HostedError(422, "invalid_item", f"item {item.get('id')}: asset key {k!r} is not one the API takes "
-                        "(letters, digits, '_', '.', ':', '-', at most 64). Nothing was uploaded.")
+                        "(letters, digits, '_', '.', ':', '-', at most 64, starting with a letter or digit). "
+                        "Nothing was uploaded.")
     p = (item_path.parent / href).resolve()
     if not p.is_file():
       raise HostedError(422, "invalid_item", f"item {item.get('id')}: asset {k!r} names {href}, and there is no such "
                         f"file beside the Item ({p}). Nothing was uploaded.")
+    if not FILE_RE.match(p.name) or ".." in p.name:
+      raise HostedError(422, "invalid_item", f"item {item.get('id')}: asset {k!r}: the file name {p.name!r} is not "
+                        "one the API takes (letters, digits, '_', '.', '-', at most 128, starting with a letter or "
+                        "digit, no '..'). Nothing was uploaded.")
     ext = p.suffix.lower()
     declared = str(a.get("type") or "").split(";")[0].strip().lower()
     mtype = declared or HOSTED_BY_EXT.get(ext, "")
@@ -587,27 +602,37 @@ def hosted_assets(item: Mapping, item_path: Path) -> dict[str, tuple[Path, str]]
   return out
 
 
-def check_quota(needs: Mapping[str, int], account: Mapping[str, Any]) -> None:
-  """the client-side quota check, before any byte is sent: `needs` maps item id -> the bytes it will store (its
-  asset files plus the Item JSON itself, which the API counts). Raises `HostedError` (`too_large`) for an item over
-  `max_item_bytes` and `QuotaExceeded` when the total does not fit `quota_bytes - used_bytes`. An account with
-  `unlimited: true` has no quota (its `quota_bytes` is a placeholder), only the per-item ceiling."""
-  limit = account.get("max_item_bytes")
-  if isinstance(limit, int) and not isinstance(limit, bool):
+def check_quota(needs: Mapping[str, int], account: Mapping[str, Any], allowance: int = 0) -> None:
+  """the client-side size check, before any byte is sent: `needs` maps item id -> the bytes it will store (its
+  asset files plus the Item JSON itself, which the API counts), `allowance` is added to each for what the API adds
+  to the stored Item. It answers as the API would:
+
+  - `HostedError` 413 `too_large` for an item over the per-item ceiling. `max_item_bytes` of `GET /me` is the
+    smaller of that ceiling and the quota, so it is the ceiling only when it is below `quota_bytes` (or the account
+    is unlimited): an item larger than a quota that is itself the limit is a quota matter;
+  - `QuotaExceeded` (402) when the total does not fit `quota_bytes - used_bytes`. An account with `unlimited: true`
+    has no quota (its `quota_bytes` is a placeholder).
+
+  The figures are an estimate: a re-publish is counted in full although the API first releases the bytes it
+  replaces, and the API's own count is the one that holds (`publish(quota_check=False)` leaves the check to it)."""
+  is_int = lambda v: isinstance(v, int) and not isinstance(v, bool)
+  needs = {k: n + allowance for k, n in needs.items()}
+  limit, quota, used = account.get("max_item_bytes"), account.get("quota_bytes"), account.get("used_bytes")
+  unlimited = account.get("unlimited") is True
+  if is_int(limit) and (unlimited or not is_int(quota) or limit < quota):
     for item_id, n in needs.items():
       if n > limit:
-        raise HostedError(413, "too_large", f"item {item_id} is {_mb(n)} with its assets; the limit for one item is "
-                          f"{_mb(limit)} (tier {account.get('tier', '?')}). Nothing was uploaded.",
+        raise HostedError(413, "too_large", f"item {item_id} is about {_mb(n)} with its assets; the limit for one "
+                          f"item is {_mb(limit)} (tier {account.get('tier', '?')}). Nothing was uploaded.",
                           {"max_item_bytes": limit, "bytes": n})
-  if account.get("unlimited") is True:
+  if unlimited:
     return
-  quota, used = account.get("quota_bytes"), account.get("used_bytes")
-  if isinstance(quota, int) and isinstance(used, int):
+  if is_int(quota) and is_int(used):
     total, free = sum(needs.values()), max(0, quota - used)
     if total > free:
       more = f" More space: {account['upgrade_url']}." if account.get("upgrade_url") else ""
-      raise QuotaExceeded(f"{len(needs)} item(s) need {_mb(total)}, and {_mb(free)} of the {_mb(quota)} quota is free "
-                          f"(tier {account.get('tier', '?')}, {_mb(used)} used). Nothing was uploaded.{more}",
+      raise QuotaExceeded(f"{len(needs)} item(s) need about {_mb(total)}, and {_mb(free)} of the {_mb(quota)} quota "
+                          f"is free (tier {account.get('tier', '?')}, {_mb(used)} used). Nothing was uploaded.{more}",
                           needed_bytes=total, quota_bytes=quota, used_bytes=used,
                           upgrade_url=account.get("upgrade_url"), status=402, payload=dict(account))
 
@@ -621,7 +646,8 @@ def _collection_part(coll: Mapping[str, Any], cid: str) -> bytes:
 
 
 def _publish_hosted(src_dir: Path, collection: str | None, token: str | None, api: str | None, client,
-                    dry_run: bool, validate_first: bool, tries: int = TRIES) -> dict[str, Any]:
+                    dry_run: bool, validate_first: bool, tries: int = TRIES,
+                    quota_check: bool = True) -> dict[str, Any]:
   found = _collections(src_dir)
   if not found or not any(items for _, _, items in found):
     raise ValueError(f"{src_dir}: no collection.json with Items to publish")
@@ -651,19 +677,38 @@ def _publish_hosted(src_dir: Path, collection: str | None, token: str | None, ap
       # what the API will count: the stored Item JSON and each uploaded file, a file several assets share once
       # (external https:// assets cost nothing)
       plan.append((cid, coll, item["id"], body, files, len(body) + sum(p.stat().st_size for p, _ in files.values())))
-  check_quota({item_id: n for _, _, item_id, _, _, n in plan}, account)
+  if quota_check:
+    check_quota({item_id: n for _, _, item_id, _, _, n in plan}, account, ITEM_ALLOWANCE)
+  # `bytes` is the client's estimate (the files and the Items as sent) until the API has answered: it stores a
+  # larger Item, and its own figure replaces the estimate below
+  estimate = sum(p[-1] for p in plan)
   out: dict[str, Any] = {"kind": "hosted", "target": _api_base(api), "user": user, "items": [],
-                         "bytes": sum(p[-1] for p in plan), "used_bytes": account.get("used_bytes"),
-                         "quota_bytes": account.get("quota_bytes"), "unlimited": account.get("unlimited") is True}
+                         "bytes": estimate, "estimated_bytes": estimate, "used_bytes": account.get("used_bytes"),
+                         "quota_bytes": account.get("quota_bytes"), "unlimited": account.get("unlimited") is True,
+                         "notes": []}
+  collection_parts: dict[str, bytes | None] = {}
+  for cid, coll, *_ in plan:
+    if cid not in collection_parts:
+      part = _collection_part(coll, cid)
+      if len(part) > COLLECTION_MAX_BYTES:   # the API refuses the whole request for a larger part
+        note = (f"collection {cid}: its description is {len(part)} bytes of JSON, more than the {COLLECTION_MAX_BYTES} "
+                "bytes (256 KiB) the API reads, so it is not sent: the Items are published and the hosted "
+                "collection keeps the fields it has (shorten summaries or providers to send them)")
+        out["notes"].append(note)
+        warnings.warn(note, stacklevel=3)
+        part = None
+      collection_parts[cid] = part
   if dry_run:
     out["items"] = [{"item_id": item_id, "collection": cid, "bytes": n, "assets": sorted(files)}
                     for cid, _, item_id, _, files, n in plan]
     return out
-  for cid, coll, item_id, body, files, _ in plan:
+  answered = 0
+  for cid, coll, item_id, body, files, n in plan:
     handles = []
     try:
-      parts: list[tuple[str, tuple]] = [("item", ("item.json", body, GEOJSON_T)),
-                                        ("collection", ("collection.json", _collection_part(coll, cid), JSON_T))]
+      parts: list[tuple[str, tuple]] = [("item", ("item.json", body, GEOJSON_T))]
+      if collection_parts[cid] is not None:
+        parts.append(("collection", ("collection.json", collection_parts[cid], JSON_T)))
       for key, (p, mtype) in files.items():
         fh = open(p, "rb")
         handles.append(fh)
@@ -680,9 +725,12 @@ def _publish_hosted(src_dir: Path, collection: str | None, token: str | None, ap
       for fh in handles:
         fh.close()
     out["items"].append({"collection": cid, **res})
+    stored = res.get("bytes")
+    answered += stored if isinstance(stored, int) and not isinstance(stored, bool) else n
     for k in ("used_bytes", "quota_bytes"):
       if k in res:
         out[k] = res[k]
+  out["bytes"] = answered   # what the API says it stored (the estimate only for an answer without `bytes`)
   return out
 
 
@@ -690,7 +738,8 @@ def _publish_hosted(src_dir: Path, collection: str | None, token: str | None, ap
 
 def publish(src_dir: str | Path, target: str | Path, *, base_url: str | None = None, collection: str | None = None,
             token: str | None = None, api: str | None = None, client=None, store=None, dry_run: bool = False,
-            validate_first: bool = True, require_transaction: bool = True, tries: int = TRIES) -> dict[str, Any]:
+            validate_first: bool = True, require_transaction: bool = True, tries: int = TRIES,
+            quota_check: bool = True) -> dict[str, Any]:
   """publish the catalog tree under `src_dir` (as `write_catalog` or `write_collection` lays it out).
 
   Args:
@@ -711,6 +760,10 @@ def publish(src_dir: str | Path, target: str | Path, *, base_url: str | None = N
     client: an `httpx.Client` to use (tests pass one with a mock transport).
     store: an obstore store to write to in place of the one `target` names (tests pass a `MemoryStore`).
     dry_run: do everything except write, upload or change the API; for `hosted` the quota check still runs.
+    quota_check: hosted only: check the sizes against the account before uploading (`check_quota`). The check is an
+      estimate: it adds a small allowance for what the API adds to each stored Item, and it counts a re-publish in
+      full although the API first releases what it replaces. `False` leaves the answer to the API, whose figures
+      are the ones that hold.
     validate_first: refuse to publish Items that fail `validate()`.
     tries: hosted only: how often an Item is sent while the API answers 409 `publish_in_progress` (it takes one
       publish or delete per account at a time); the wait between tries is its `Retry-After`, doubled each time.
@@ -718,7 +771,9 @@ def publish(src_dir: str | Path, target: str | Path, *, base_url: str | None = N
   Returns:
     a dict with `kind` (`folder`, `store`, `api`, `hosted`), `target`, and what was done (`files` and `bytes`, the
     `rewritten` documents and item `indexes`;
-    `collections` and `items` created and updated; or the hosted API's answer per item, with its links).
+    `collections` and `items` created and updated; or the hosted API's answer per item, with its links). Hosted:
+    `bytes` is the sum the API says it stored (`estimated_bytes` is what the client counted before uploading; a dry
+    run has only the estimate), and `notes` says what was left out (a `collection` part over 256 KiB).
 
   Raises:
     QuotaExceeded: hosted: the assets do not fit the free space of the account (checked before uploading), or the
@@ -731,7 +786,7 @@ def publish(src_dir: str | Path, target: str | Path, *, base_url: str | None = N
     raise NotADirectoryError(f"{src_dir}: publish takes the folder of a catalog or of one collection")
   t = str(target)
   if t == "hosted":
-    return _publish_hosted(src_dir, collection, token, api, client, dry_run, validate_first, tries)
+    return _publish_hosted(src_dir, collection, token, api, client, dry_run, validate_first, tries, quota_check)
   if validate_first:
     from .validate import validate
     bad = []
