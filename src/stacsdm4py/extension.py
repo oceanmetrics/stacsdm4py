@@ -194,7 +194,7 @@ class SdmExtension(Generic[T], PropertiesExtension, ExtensionManagementMixin[Uni
 
   @classmethod
   def has_extension(cls, obj: Any) -> bool:
-    """true when the object names a stac-sdm identifier of any bundled version (1.1.0, or 1.0.0 at either URL)."""
+    """true when the object names a stac-sdm identifier of any bundled version (1.1.0 or 1.0.0); a download location of a schema, or an unreleased version, is not one."""
     return obj.stac_extensions is not None and any(u in SCHEMA_URIS for u in obj.stac_extensions)
 
   @classmethod

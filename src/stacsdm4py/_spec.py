@@ -30,11 +30,17 @@ SCHEMAS: dict[str, tuple[str, str]] = {
   "diagnostics-1.1.0": (DIAGNOSTICS_1_1_0, "json-schema/diagnostics.json"),
 }
 
-# every identifier a document may name in `stac_extensions`, and the schema it is judged by. The 1.0.0 schema is
-# served, byte for byte, at two URLs: the historical one its `const` names and the one under oceanmetrics.io.
+# every identifier a document may name in `stac_extensions`, and the schema it is judged by. A stac-sdm identifier
+# that is not here (an unreleased version) selects no schema: such a document is invalid, never judged by another
+# version.
 IDENTIFIERS: dict[str, str] = {
-  SDM_1_1_0:       "sdm-1.1.0",
-  SDM_1_0_0:       "sdm-1.0.0",
+  SDM_1_1_0: "sdm-1.1.0",
+  SDM_1_0_0: "sdm-1.0.0",
+}
+
+# where a copy of a schema can be downloaded, which is not an identifier: a document naming one is judged by that
+# schema, whose own `stac_extensions` rule it then fails
+DOWNLOAD_LOCATIONS: dict[str, str] = {
   SDM_1_0_0_ALIAS: "sdm-1.0.0",
 }
 

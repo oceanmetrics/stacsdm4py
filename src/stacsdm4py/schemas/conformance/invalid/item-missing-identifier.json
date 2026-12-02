@@ -1,7 +1,7 @@
 {
   "stac_version": "1.0.0",
   "stac_extensions": [
-    "https://marinesensitivity.github.io/stac-sdm/v1.0.0/schema.json"
+    "https://oceanmetrics.io/stac-sdm/v9.9.9/schema.json"
   ],
   "type": "Feature",
   "id": "item-missing-identifier",

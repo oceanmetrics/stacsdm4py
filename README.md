@@ -141,8 +141,9 @@ and returns a result with `ok`, `errors` (each a JSON Pointer and a message), `a
 `skipped` (what was not, and why: nothing is skipped silently).
 
 - The schema is chosen from `stac_extensions`: 1.1.0 (`https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json`) or
-  1.0.0 (`https://marinesensitivity.github.io/stac-sdm/v1.0.0/schema.json`, also accepted at the `oceanmetrics.io`
-  URL). A document is judged by the version it names:
+  1.0.0 (`https://marinesensitivity.github.io/stac-sdm/v1.0.0/schema.json`). A document is judged by the version it
+  names, and never by another: a stac-sdm identifier of a version that was not released, or `sdm:` fields with no
+  identifier at all, is an error at `/stac_extensions`.
 
 ```python
 res = sdm.validate({"type": "Feature", "stac_version": "1.1.0", "id": "x", "geometry": None,

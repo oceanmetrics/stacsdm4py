@@ -37,6 +37,11 @@ Three schemas are in play:
 - `diagnostics-1.1.0`: [json-schema/diagnostics.json](../json-schema/diagnostics.json), the diagnostics
   bundle.
 
+An implementation that picks the schema from `stac_extensions` must not fall back to another version when
+the identifier is unknown: `invalid/item-missing-identifier.json` names a version that was never released
+(`v9.9.9`) and is invalid at `/stac_extensions`. The copy of the 1.0.0 schema served at
+`https://oceanmetrics.io/stac-sdm/v1.0.0/schema.json` is a download location, not an identifier.
+
 ## Reading error_pointer
 
 `error_pointer` is the JSON Pointer (RFC 6901) of the key that is wrong. For a key that is missing, it is

@@ -49,21 +49,21 @@ def test_a_1_1_0_field_under_the_1_0_0_identifier_is_an_error_with_its_pointer()
   assert "annual" in res.errors[0].message
 
 
-def test_the_second_1_0_0_url_is_accepted_with_advice_to_name_the_published_one():
+def test_the_download_url_of_the_1_0_0_schema_is_judged_by_that_schemas_own_identifier_rule():
   sdm10 = s.describe("probability", "gam", "Example Marine Institute", version="1.0.0")
   res = validate(make_item(sdm10, _spec.SDM_1_0_0_ALIAS))
-  assert res.ok and res.schemas == ["sdm-1.0.0"]
-  alias = [a for a in res.advice if a.rule == "identifier-alias"]
-  assert len(alias) == 1 and alias[0].pointer == "/stac_extensions/0" and _spec.SDM_1_0_0 in alias[0].message
+  assert not res.ok and res.schemas == ["sdm-1.0.0"]
+  assert [(e.rule, e.pointer) for e in res.errors] == [("identifier-download-location", "/stac_extensions")]
+  assert _spec.SDM_1_0_0 in res.errors[0].fix_hint
 
 
-def test_an_unknown_stac_sdm_identifier_and_sdm_fields_without_one_are_errors():
+def test_an_unknown_stac_sdm_identifier_and_sdm_fields_without_one_are_errors_and_no_schema_is_applied():
   res = validate(make_item(identifier="https://oceanmetrics.io/stac-sdm/v9.9.9/schema.json"))
-  assert [(e.rule, e.pointer) for e in res.errors] == [("unknown-identifier", "/stac_extensions/0")]
-  assert "1.1.0" in res.errors[0].message
+  assert [(e.rule, e.pointer) for e in res.errors] == [("unknown-identifier", "/stac_extensions")]
+  assert "1.1.0" in res.errors[0].message and res.schemas == []
   res = validate(make_item(identifier=None))
   assert [(e.rule, e.pointer) for e in res.errors] == [("undeclared-extension", "/stac_extensions")]
-  assert _spec.SDM_1_1_0 in (res.errors[0].fix_hint or res.errors[0].message)
+  assert _spec.SDM_1_1_0 in (res.errors[0].fix_hint or res.errors[0].message) and res.schemas == []
 
 
 def test_a_document_without_sdm_is_core_checked_and_says_the_sdm_check_was_skipped():

@@ -174,7 +174,7 @@
       "schema": "sdm-1.1.0",
       "valid": false,
       "rule": "identifier",
-      "description": "stac_extensions must contain the 1.1.0 identifier; the 1.0.0 identifier does not satisfy the 1.1.0 schema.",
+      "description": "stac_extensions must contain the identifier of a released version; an unknown stac-sdm identifier (v9.9.9) is rejected, not matched to another version.",
       "error_pointer": "/stac_extensions"
     },
     {

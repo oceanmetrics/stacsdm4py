@@ -11,6 +11,7 @@ from stacsdm4py.validate import validate
 
 MANIFEST = _spec.manifest()
 FIXTURES = MANIFEST["fixtures"]
+UNKNOWN_IDENTIFIER_RULE = [f["rule"] for f in FIXTURES if f["path"] == "invalid/item-missing-identifier.json"][0]
 
 
 def _doc(f):
@@ -33,14 +34,84 @@ def test_the_manifest_and_the_folders_list_the_same_files():
 
 
 @pytest.mark.parametrize("f", FIXTURES, ids=[f["path"] for f in FIXTURES])
+def test_verdict_with_the_schema_picked_from_the_document(f):
+  """the way a user calls it: no schema is passed, it is picked from `stac_extensions` (a diagnostics bundle is
+  recognised as not being a STAC document)."""
+  res = validate(_doc(f), core=False)
+  assert res.ok is f["valid"], res.summary()
+  if f["valid"]:
+    assert res.schemas == [f["schema"]]
+    return
+  # each invalid fixture breaks exactly one rule: one error, at error_pointer
+  assert [e.pointer for e in res.errors] == [f["error_pointer"]], res.summary()
+  # judged by the schema the manifest names, or by none at all when the identifier is of no released version
+  assert res.schemas in ([f["schema"]], [])
+  assert res.schemas == [] if f["rule"] == UNKNOWN_IDENTIFIER_RULE else res.schemas == [f["schema"]]
+
+
+@pytest.mark.parametrize("f", FIXTURES, ids=[f["path"] for f in FIXTURES])
 def test_verdict_against_the_schema_the_manifest_names(f):
   res = validate(_doc(f), schema=f["schema"], core=False)
   assert res.schemas == [f["schema"]]
   assert res.ok is f["valid"], res.summary()
   if f["valid"]:
     return
-  # each invalid fixture breaks exactly one rule: one error, at error_pointer
   assert [e.pointer for e in res.errors] == [f["error_pointer"]], res.summary()
+
+
+def test_an_unknown_stac_sdm_identifier_is_invalid_and_never_judged_by_another_version():
+  """regression (spec 1eebdba): `invalid/item-missing-identifier.json` names v9.9.9, a version that was never
+  released. Picking the schema from `stac_extensions` must not fall back to 1.1.0 or 1.0.0: the document is invalid
+  at /stac_extensions, with no schema applied."""
+  f = [f for f in FIXTURES if f["path"] == "invalid/item-missing-identifier.json"][0]
+  doc = _doc(f)
+  unknown = [u for u in doc["stac_extensions"] if "/stac-sdm/" in u]
+  assert unknown == ["https://oceanmetrics.io/stac-sdm/v9.9.9/schema.json"] and f["error_pointer"] == "/stac_extensions"
+  res = validate(doc, core=False)
+  assert not res.ok and res.schemas == [] and res.sdm
+  assert [(e.pointer, e.rule, e.actual) for e in res.errors] == [("/stac_extensions", "unknown-identifier", unknown[0])]
+  assert "no other version's schema is applied" in res.errors[0].message
+  # the same document is a perfectly good 1.1.0 Item once it names the 1.1.0 identifier: nothing else was wrong
+  doc["stac_extensions"] = [_spec.SDM_1_1_0 if u == unknown[0] else u for u in doc["stac_extensions"]]
+  assert validate(doc, core=False).ok
+  # and one that breaks a 1.1.0 rule too is still reported for the identifier alone: no schema was applied
+  doc = _doc(f)
+  doc["properties"]["sdm:response_type"] = "likelihood"
+  assert [e.pointer for e in validate(doc, core=False).errors] == ["/stac_extensions"]
+
+
+def test_sdm_fields_without_any_stac_sdm_identifier_are_invalid_at_stac_extensions():
+  doc = _doc([f for f in FIXTURES if f["path"] == "invalid/item-missing-identifier.json"][0])
+  doc["stac_extensions"] = [u for u in doc["stac_extensions"] if "/stac-sdm/" not in u]
+  res = validate(doc, core=False)
+  assert res.schemas == [] and [(e.pointer, e.rule) for e in res.errors] == [("/stac_extensions",
+                                                                              "undeclared-extension")]
+
+
+def test_the_download_location_of_the_1_0_0_schema_is_not_an_identifier():
+  """`https://oceanmetrics.io/stac-sdm/v1.0.0/schema.json` serves a copy of the 1.0.0 schema. A document citing it is
+  judged by the 1.0.0 schema, and so by that schema's own rule that `stac_extensions` contains the 1.0.0 identifier:
+  invalid at /stac_extensions, valid once the identifier is named."""
+  f = [f for f in FIXTURES if f["schema"] == "sdm-1.0.0" and f["valid"] and _doc(f).get("type") == "Feature"][0]
+  doc = _doc(f)
+  assert _spec.SDM_1_0_0 in doc["stac_extensions"] and validate(doc, core=False).ok
+  doc["stac_extensions"] = [_spec.SDM_1_0_0_ALIAS if u == _spec.SDM_1_0_0 else u for u in doc["stac_extensions"]]
+  res = validate(doc, core=False)
+  assert not res.ok and res.schemas == ["sdm-1.0.0"]
+  assert [(e.pointer, e.rule) for e in res.errors] == [("/stac_extensions", "identifier-download-location")]
+  assert _spec.SDM_1_0_0 in res.errors[0].message and res.errors[0].expected == _spec.SDM_1_0_0
+  # exactly what the 1.0.0 schema itself says
+  import jsonschema
+  assert not jsonschema.Draft7Validator(_spec.schema("sdm-1.0.0")).is_valid(doc)
+  # the other 1.0.0 rules are applied too: a 1.1.0 value is reported beside the identifier
+  doc["properties"]["sdm:temporal_interval"] = "annual"
+  assert sorted(e.pointer for e in validate(doc, core=False).errors) == ["/properties/sdm:temporal_interval",
+                                                                         "/stac_extensions"]
+  # naming both is fine: the identifier is there
+  doc = _doc(f)
+  doc["stac_extensions"].append(_spec.SDM_1_0_0_ALIAS)
+  assert validate(doc, core=False).ok
+  assert _spec.SDM_1_0_0_ALIAS not in _spec.IDENTIFIERS and set(_spec.IDENTIFIERS) == {_spec.SDM_1_1_0, _spec.SDM_1_0_0}
 
 
 @pytest.mark.parametrize("f", [f for f in FIXTURES if "schema_valid" in f], ids=lambda f: f["path"])
@@ -65,21 +136,6 @@ def test_the_whole_schema_agrees_with_the_explained_verdict(f):
     assert not res.ok   # the reader check beyond the schema
   else:
     assert res.ok
-
-
-# the one fixture whose verdict is about another schema than the one its identifier selects
-AUTO_EXCEPTIONS = {"invalid/item-missing-identifier.json"}
-
-
-@pytest.mark.parametrize("f", FIXTURES, ids=[f["path"] for f in FIXTURES])
-def test_the_schema_is_picked_from_the_document(f):
-  res = validate(_doc(f), core=False)
-  if f["path"] in AUTO_EXCEPTIONS:
-    # it names the 1.0.0 identifier and is a valid 1.0.0 document; the manifest judges it by 1.1.0
-    assert res.schemas == ["sdm-1.0.0"] and res.ok
-    return
-  assert res.schemas == [f["schema"]]
-  assert res.ok is f["valid"], res.summary()
 
 
 def test_the_vendored_copy_is_the_sibling_checkout(spec_sibling):

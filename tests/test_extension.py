@@ -89,14 +89,20 @@ def test_a_field_set_to_none_is_removed_and_an_unknown_field_is_refused():
     ext.apply(colour="red")
 
 
-def test_a_document_on_either_1_0_0_identifier_has_the_extension():
-  for uri, version in ((_spec.SDM_1_0_0, "1.0.0"), (_spec.SDM_1_0_0_ALIAS, "1.0.0"),
-                       (SCHEMA_URI, "1.1.0")):
+def test_a_document_on_a_released_identifier_has_the_extension_and_no_other_url_counts():
+  for uri, version in ((_spec.SDM_1_0_0, "1.0.0"), (SCHEMA_URI, "1.1.0")):
     item = new_item()
     item.stac_extensions = [uri]
     assert SdmExtension.has_extension(item) and SdmExtension.declared_version(item) == version
     SdmExtension.ext(item)   # does not raise
   assert SdmExtension.declared_version(new_item()) is None
+  # a download location of a schema, or an unreleased version, is not an identifier
+  for uri in (_spec.SDM_1_0_0_ALIAS, "https://oceanmetrics.io/stac-sdm/v9.9.9/schema.json"):
+    item = new_item()
+    item.stac_extensions = [uri]
+    assert not SdmExtension.has_extension(item) and SdmExtension.declared_version(item) is None
+    with pytest.raises(pystac.ExtensionNotImplemented):
+      SdmExtension.ext(item)
 
 
 def test_ext_works_on_assets_and_refuses_other_objects():

@@ -15,7 +15,6 @@ names recommended diagnostics, reporting and pairing metadata that are missing.
 
 from __future__ import annotations
 
-import copy
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -282,7 +281,7 @@ def sdm_identifiers(doc: dict) -> list[str]:
   """the stac-sdm identifiers a document names in `stac_extensions`, known or not."""
   ext = doc.get("stac_extensions") if isinstance(doc, dict) else None
   return [u for u in (ext if isinstance(ext, list) else []) if isinstance(u, str)
-          and (u in _spec.IDENTIFIERS or SDM_ID_RE.search(u))]
+          and (u in _spec.IDENTIFIERS or u in _spec.DOWNLOAD_LOCATIONS or SDM_ID_RE.search(u))]
 
 
 def has_sdm_fields(doc: dict) -> bool:
@@ -296,20 +295,8 @@ def has_sdm_fields(doc: dict) -> bool:
              if isinstance(doc.get(key), dict))
 
 
-@lru_cache(maxsize=None)
-def _aliased_schema(key: str, ident: str) -> dict:
-  """the bundled schema `key`, judging a document that names `ident`: the same rules, with the identifier the schema
-  looks for in `stac_extensions` replaced when `ident` is another URL of the same schema."""
-  schema = _spec.schema(key)
-  if ident == _spec.identifier(key):
-    return schema
-  schema = copy.deepcopy(schema)
-  schema["definitions"]["stac_extensions"]["properties"]["stac_extensions"]["contains"]["const"] = ident
-  return schema
-
-
-def _sdm_issues(doc: dict, key: str, ident: str | None = None) -> list[Issue]:
-  return _schema_issues(doc, _aliased_schema(key, ident or _spec.identifier(key)), key)
+def _sdm_issues(doc: dict, key: str) -> list[Issue]:
+  return _schema_issues(doc, _spec.schema(key), key)
 
 
 def length_errors(bundle: dict) -> list[Issue]:
@@ -653,22 +640,30 @@ def validate(obj: Any, level: str = "valid", *, schema: str | None = None, core:
     res.schemas, res.sdm = [schema], True
     res.errors += _sdm_issues(doc, schema)
   else:
-    for i, ident in enumerate(sdm_identifiers(doc)):
-      key = _spec.IDENTIFIERS.get(ident)
+    # the schema is the one of the identifier the document names. An identifier of a version that was never released
+    # selects none: the document is invalid at /stac_extensions and is not judged by another version's schema
+    named = sdm_identifiers(doc)
+    for ident in named:
+      key = _spec.IDENTIFIERS.get(ident) or _spec.DOWNLOAD_LOCATIONS.get(ident)
       res.sdm = True
       if key is None:
-        res.errors.append(Issue(pointer("stac_extensions", doc["stac_extensions"].index(ident)),
-                                f"{ident} is not a stac-sdm identifier this package bundles a schema for "
-                                f"({', '.join(_spec.IDENTIFIERS)})", rule="unknown-identifier"))
+        res.errors.append(Issue("/stac_extensions", f"{ident} is not the identifier of a released stac-sdm version "
+                                f"({', '.join(_spec.IDENTIFIERS)}); no other version's schema is applied",
+                                rule="unknown-identifier", actual=ident, expected=list(_spec.IDENTIFIERS)))
         continue
-      if key not in res.schemas:
-        res.schemas.append(key)
-      res.errors += _sdm_issues(doc, key, ident)
-      if ident == _spec.SDM_1_0_0_ALIAS and advice:
-        res.advice.append(Issue(pointer("stac_extensions", doc["stac_extensions"].index(ident)),
-                                f"{ident} serves the 1.0.0 schema, whose identifier is {_spec.SDM_1_0_0}: name that "
-                                "one, as the specification's Identifiers table does", rule="identifier-alias",
-                                stage="advice"))
+      if key in res.schemas:
+        continue
+      res.schemas.append(key)
+      issues = _sdm_issues(doc, key)
+      if ident in _spec.DOWNLOAD_LOCATIONS and _spec.identifier(key) not in named:
+        # judged by the schema's own rule: stac_extensions must contain the identifier, and this URL is not it
+        for i in issues:
+          if i.pointer == "/stac_extensions":
+            i.rule, i.actual, i.expected = "identifier-download-location", ident, _spec.identifier(key)
+            i.message = (f"{ident} is where a copy of the {key.removeprefix('sdm-')} schema can be downloaded, not "
+                         f"its identifier: stac_extensions must contain {_spec.identifier(key)}")
+            i.fix_hint = f"name {_spec.identifier(key)} in stac_extensions"
+      res.errors += issues
     if not res.sdm and has_sdm_fields(doc):
       res.sdm = True
       res.errors.append(Issue("/stac_extensions", "sdm: fields are present, and stac_extensions names no stac-sdm "
