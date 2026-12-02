@@ -196,7 +196,8 @@ The hosted API needs a token, from the argument or the environment variable `STA
 `Authorization` header and is never printed, logged or written to disk. Before anything is uploaded the client
 checks what the API would refuse: names (lower-case slugs, not `v<digits>` alone), media types (COG, Parquet, PMTiles,
 PNG, SVG, PDF, JSON, CSV; an asset with an `https://` href stays where it is and costs nothing), the per-item limit and
-the quota (asset files plus the Item JSON), and raises `QuotaExceeded` or `HostedError` with the numbers. The API
+the quota (asset files plus the Item JSON), and raises `QuotaExceeded` or `HostedError` with the numbers. A file
+that several assets share (one table, an asset per value column) is sent and counted once. The API
 takes one publish or delete per account at a time: while it answers 409 `publish_in_progress` the client waits (its
 `Retry-After`, doubled each time) and sends the Item again, `tries=3` times in all, then raises `HostedError`.
 

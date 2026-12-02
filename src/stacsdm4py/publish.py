@@ -544,9 +544,11 @@ def ping_harvester(node: str, *, token: str | None = None, api: str | None = Non
 
 
 def hosted_assets(item: Mapping, item_path: Path) -> dict[str, tuple[Path, str]]:
-  """asset key -> (file, media type) for the assets of an Item that the hosted API will store: those whose href is
-  a relative path. An asset with an `http(s)://` (or other absolute) href stays where it is: it is not uploaded and
-  costs nothing.
+  """asset key -> (file, media type) for the files of an Item that the hosted API will store: those of the assets
+  whose href is a relative path. An asset with an `http(s)://` (or other absolute) href stays where it is: it is
+  not uploaded and costs nothing. Assets that share one href (a table listed once per value column) are one file:
+  it is here once, under the first of their keys in document order; the API stores and counts it once and gives
+  every sharing asset its URL.
 
   Raises `HostedError` (`invalid_item`, before anything is sent) for a relative href with no file behind it, and for
   a file the API does not host: it takes COG/TIFF, Parquet, PMTiles, PNG, SVG, PDF, JSON and CSV, each under its own
@@ -557,6 +559,7 @@ def hosted_assets(item: Mapping, item_path: Path) -> dict[str, tuple[Path, str]]
     raise HostedError(422, "invalid_item", f"item {item.get('id')}: {len(assets)} assets, the API takes at most "
                       f"{MAX_ASSETS} an item. Nothing was uploaded.")
   out: dict[str, tuple[Path, str]] = {}
+  sent: set[str] = set()   # the hrefs already listed: every asset is checked, a shared file is listed once
   for k, a in assets.items():
     href = a.get("href") if isinstance(a, Mapping) else None
     if not isinstance(href, str) or has_scheme(href):
@@ -578,7 +581,9 @@ def hosted_assets(item: Mapping, item_path: Path) -> dict[str, tuple[Path, str]]
                         "hosted API does not store. It takes COG/TIFF (.tif), Parquet (.parquet), PMTiles "
                         "(.pmtiles), PNG, SVG, PDF, JSON and CSV. Keep the file elsewhere and give the asset an "
                         "https:// href. Nothing was uploaded.")
-    out[k] = (p, mtype)
+    if href not in sent:
+      sent.add(href)
+      out[k] = (p, mtype)
   return out
 
 
@@ -643,7 +648,8 @@ def _publish_hosted(src_dir: Path, collection: str | None, token: str | None, ap
       sent = copy.deepcopy(item)
       sent["collection"] = cid   # the API wants the Item's collection to be the collection of the path
       body = json.dumps(sent, ensure_ascii=False).encode("utf-8")
-      # what the API will count: the stored Item JSON and each uploaded file (external https:// assets cost nothing)
+      # what the API will count: the stored Item JSON and each uploaded file, a file several assets share once
+      # (external https:// assets cost nothing)
       plan.append((cid, coll, item["id"], body, files, len(body) + sum(p.stat().st_size for p, _ in files.values())))
   check_quota({item_id: n for _, _, item_id, _, _, n in plan}, account)
   out: dict[str, Any] = {"kind": "hosted", "target": _api_base(api), "user": user, "items": [],

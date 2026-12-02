@@ -342,7 +342,8 @@ class Hosted:
         "quota_bytes": self.account["quota_bytes"], "something_new": {"x": 1},
         "links": {"item": base + ".json", "collection": base.rsplit("/items/", 1)[0] + "/collection.json",
                   "atlas": "https://example.org/atlas?collection=x",
-                  "assets": {p[0][6:]: f"{base}/{p[1]}" for p in parts if p[0].startswith("asset:")}}})
+                  "assets": {k: f"{base}/{p[1]}" for p in parts if p[0].startswith("asset:")
+                             for k, a in item["assets"].items() if a["href"] == item["assets"][p[0][6:]]["href"]}}})
     if request.method == "DELETE":
       return httpx.Response(200, json={"deleted": True, "released_bytes": 1500, "used_bytes": 0,
                                        "quota_bytes": self.account["quota_bytes"]})
@@ -578,6 +579,93 @@ def test_the_hosted_media_types_go_by_declared_type_or_extension_and_external_as
   names = [name for name, *_ in server.puts[0][1]]
   assert "asset:model" not in names and len(names) == 2 + 8
   assert out["items"][0]["bytes"] == 1500 + 6 * 7 + len(server.puts[0][1][0][3])
+
+
+# ---- assets that share one file (a table listed once per value column) ----
+
+def share(tree):
+  """item `a` lists its table three times: the value, and the two bounds of its interval, columns of one file."""
+  path = tree / "cod" / "items" / "a.json"
+  item = json.loads(path.read_text())
+  table = item["assets"]["table"]
+  table["sdm:value_column"] = "mean"
+  for col, kind in (("lo", "ci_lower"), ("hi", "ci_upper")):
+    item["assets"][f"table_{col}"] = {"href": table["href"], "type": table["type"], "roles": ["uncertainty"],
+                                      "sdm:value_column": col, "sdm:uncertainty_type": kind,
+                                      "sdm:uncertainty_level": 0.95, "sdm:of": "table"}
+  path.write_text(json.dumps(item, indent=2))
+  return item
+
+
+def test_assets_that_share_a_file_are_one_part_under_the_first_key_and_every_key_gets_its_url(tree):
+  item = share(tree)
+  got = hosted_assets(item, tree / "cod" / "items" / "a.json")
+  assert list(got) == ["data", "table"]   # table_lo and table_hi are the same file as table
+  server = Hosted()
+  out = hosted(tree, server)
+  parts = server.puts[0][1]
+  assert [name for name, *_ in parts] == ["item", "collection", "asset:data", "asset:table"]
+  assert parts[3][3] == PARQUET
+  sent = json.loads(parts[0][3])   # the Item still lists every asset, each with the href they share
+  assert [sent["assets"][k]["href"] for k in ("table", "table_lo", "table_hi")] == ["./a.parquet"] * 3
+  first = out["items"][0]
+  url = "https://storage.example.org/atlas/community/ada/cod/items/a/a.parquet"
+  assert first["links"]["assets"] == {"data": url.replace(".parquet", ".tif"), "table": url, "table_lo": url,
+                                      "table_hi": url}
+  assert first["bytes"] == 1000 + 500 + len(parts[0][3])   # the table counts once
+
+
+def test_a_shared_file_counts_once_against_the_quota_and_the_item_ceiling(tree):
+  item = share(tree)
+  ipath = tree / "cod" / "items" / "a.json"
+  sent = {**item, "collection": "cod"}
+  once = 1000 + 500 + len(json.dumps(sent, ensure_ascii=False).encode())
+  b = len(json.dumps({**json.loads((tree / "cod" / "items" / "b.json").read_text()), "collection": "cod"},
+                     ensure_ascii=False).encode())
+  # room for the table once (and item b), not three times: accepted
+  out = hosted(tree, Hosted(quota_bytes=once + b), dry_run=True)
+  assert out["items"][0] == {"item_id": "a", "collection": "cod", "bytes": once, "assets": ["data", "table"]}
+  assert len(hosted(tree, Hosted(quota_bytes=once + b))["items"]) == 2
+  with pytest.raises(QuotaExceeded) as e:
+    hosted(tree, Hosted(quota_bytes=once + b - 1))
+  assert e.value.needed_bytes == once + b
+  # the per-item ceiling too
+  assert len(hosted(tree, Hosted(max_item_bytes=once))["items"]) == 2
+  with pytest.raises(HostedError, match="too_large"):
+    hosted(tree, Hosted(max_item_bytes=once - 1))
+  # every sharing asset is still checked: a key or a type the API refuses stops the publish
+  item["assets"]["table hi"] = item["assets"].pop("table_hi")
+  ipath.write_text(json.dumps(item))
+  with pytest.raises(HostedError, match="asset key 'table hi'"):
+    hosted_assets(item, ipath)
+  # two spellings of one path are two hrefs to the API, which pairs assets by their href: two parts
+  item["assets"]["table_hi"] = {**item["assets"].pop("table hi"), "href": "a.parquet"}
+  assert list(hosted_assets(item, ipath)) == ["data", "table", "table_hi"]
+
+
+def test_a_shared_file_is_copied_once_to_a_folder_and_an_object_store_and_sent_to_no_stac_api(tree, tmp_path):
+  share(tree)
+  size = sum((tree / f).stat().st_size for f in files_of(tree))
+  out = s.publish(tree, tmp_path / "www", base_url="https://example.org/sdm")
+  assert out["files"] == 6 and files_of(tmp_path / "www") == files_of(tree)   # a.parquet once
+  item = json.loads((tmp_path / "www" / "cod" / "items" / "a.json").read_text())
+  assert [item["assets"][k]["href"] for k in ("table", "table_lo", "table_hi")] == [
+    "https://example.org/sdm/cod/items/a.parquet"] * 3
+  assert s.publish(tree, tmp_path / "copy")["bytes"] == size   # counted once
+  obstore = pytest.importorskip("obstore")
+  from obstore.store import MemoryStore
+  store = MemoryStore()
+  out = s.publish(tree, "s3://bucket/sdm", store=store)
+  keys = sorted(o["path"] for batch in obstore.list(store) for o in batch)
+  assert out["files"] == 6 and out["bytes"] == size and keys.count("sdm/cod/items/a.parquet") == 1
+  # a STAC API stores documents only: the Item goes with its three assets naming the one public href
+  api = FakeApi()
+  s.publish(tree, "https://stac.example.org/stac", base_url="https://example.org/sdm",
+            client=httpx.Client(transport=httpx.MockTransport(api)))
+  posted = api.items[("cod", "a")]
+  assert [posted["assets"][k]["href"] for k in ("table", "table_lo", "table_hi")] == [
+    "https://example.org/sdm/cod/items/a.parquet"] * 3
+  assert all(m in ("GET", "POST", "PUT") for m, *_ in api.log)
 
 
 def test_a_relative_href_with_no_file_behind_it_is_an_error_not_a_silent_skip(tree):

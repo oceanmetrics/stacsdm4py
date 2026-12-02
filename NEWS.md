@@ -24,6 +24,9 @@ First version. Tooling for the `stac-sdm` STAC extension, versions 1.0.0 and 1.1
   (`stacsdm item --value-column`), and a table holding a value and its uncertainty is listed once per column
   (`sdm:uncertainty_type`, `sdm:of`, `sdm:uncertainty_level`). `validate()` advises on a table asset without a value
   column, an interval bound or quantile without a level, and a level where it does not apply.
+- Assets that share one `href` are one file: the hosted publish sends it once, as the part of the first of their
+  keys, and counts it once against the quota and the per-item limit; a folder, an object store and a STAC API
+  already got it once.
 - `harvest()`: a federation ledger from a registry of nodes.
 - `SdmExtension`, the pystac extension class.
 - The `stacsdm` command: `validate`, `cog`, `item`, `publish`, `harvest`, `odmap`.
