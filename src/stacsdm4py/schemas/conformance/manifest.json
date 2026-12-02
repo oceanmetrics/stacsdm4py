@@ -1,0 +1,502 @@
+{
+  "description": "Conformance fixtures of the STAC SDM extension. Paths are relative to this file; schema paths to the repository root.",
+  "version": "1.1.0",
+  "schemas": {
+    "sdm-1.1.0": {
+      "id": "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json",
+      "path": "json-schema/schema.json"
+    },
+    "sdm-1.0.0": {
+      "id": "https://marinesensitivity.github.io/stac-sdm/v1.0.0/schema.json",
+      "path": "json-schema/v1.0.0/schema.json"
+    },
+    "diagnostics-1.1.0": {
+      "id": "https://oceanmetrics.io/stac-sdm/v1.1.0/diagnostics.json",
+      "path": "json-schema/diagnostics.json"
+    }
+  },
+  "fixtures": [
+    {
+      "path": "valid/item-minimal.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "required-fields",
+      "description": "An Item with only the four required fields."
+    },
+    {
+      "path": "valid/item-fields-1.0.0.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "backward-compatible",
+      "description": "Every 1.0.0 field in its 1.0.0 form (predictors as plain names, sdm:h3_resolution) under the 1.1.0 identifier."
+    },
+    {
+      "path": "valid/item-enum-additions.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "enum-additions",
+      "description": "The values added in 1.1.0: sdm:response_type uncertainty and sdm:temporal_interval annual."
+    },
+    {
+      "path": "valid/item-predictor-objects.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "predictors",
+      "description": "sdm:predictors holding Predictor Objects, one with every key, next to a plain name."
+    },
+    {
+      "path": "valid/item-taxa-aggregation.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "taxa-aggregation",
+      "description": "A multi-taxon richness surface with sdm:taxa and every key of sdm:aggregation."
+    },
+    {
+      "path": "valid/item-evaluation.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "evaluation",
+      "description": "sdm:evaluation with metrics (one with partition and threshold) and notes."
+    },
+    {
+      "path": "valid/item-asset-fields.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "asset-fields",
+      "description": "Every asset-level field: sdm:uncertainty_type, sdm:of, sdm:diagnostic, sdm:predictor, sdm:report_standard, sdm:spatial_key."
+    },
+    {
+      "path": "valid/item-foreign-namespace.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "closed-namespace",
+      "description": "Only sdm: keys are closed: keys of other namespaces and unprefixed keys pass through."
+    },
+    {
+      "path": "valid/collection-fields.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "required-fields",
+      "description": "A Collection with the four required fields at the top level."
+    },
+    {
+      "path": "valid/collection-summaries.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "collection-any-field",
+      "description": "A Collection of mixed surfaces with SDM fields only in summaries."
+    },
+    {
+      "path": "valid/collection-item-assets.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "collection-any-field",
+      "description": "A Collection with SDM fields only in item_assets."
+    },
+    {
+      "path": "valid/item-v1.0.0.json",
+      "schema": "sdm-1.0.0",
+      "valid": true,
+      "rule": "identifier-1.0.0",
+      "description": "An Item under the 1.0.0 identifier, valid against the 1.0.0 schema."
+    },
+    {
+      "path": "valid/collection-v1.0.0.json",
+      "schema": "sdm-1.0.0",
+      "valid": true,
+      "rule": "identifier-1.0.0",
+      "description": "A Collection under the 1.0.0 identifier, valid against the 1.0.0 schema."
+    },
+    {
+      "path": "valid/diagnostics-full.json",
+      "schema": "diagnostics-1.1.0",
+      "valid": true,
+      "rule": "diagnostics-bundle",
+      "description": "A diagnostics bundle with response curves, variable importance and evaluation curves."
+    },
+    {
+      "path": "valid/diagnostics-minimal.json",
+      "schema": "diagnostics-1.1.0",
+      "valid": true,
+      "rule": "diagnostics-bundle",
+      "description": "A diagnostics bundle with one block only, plus a key of the producer's own."
+    },
+    {
+      "path": "invalid/item-missing-response-type.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "required-response-type",
+      "description": "sdm:response_type is required in Item properties.",
+      "error_pointer": "/properties/sdm:response_type"
+    },
+    {
+      "path": "invalid/item-missing-method.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "required-method",
+      "description": "sdm:method is required in Item properties.",
+      "error_pointer": "/properties/sdm:method"
+    },
+    {
+      "path": "invalid/item-missing-source-authority.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "required-source-authority",
+      "description": "sdm:source_authority is required in Item properties.",
+      "error_pointer": "/properties/sdm:source_authority"
+    },
+    {
+      "path": "invalid/item-missing-temporal-interval.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "required-temporal-interval",
+      "description": "sdm:temporal_interval is required in Item properties.",
+      "error_pointer": "/properties/sdm:temporal_interval"
+    },
+    {
+      "path": "invalid/collection-missing-method.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "required-method",
+      "description": "A Collection with top-level SDM fields needs all four required fields.",
+      "error_pointer": "/sdm:method"
+    },
+    {
+      "path": "invalid/collection-no-sdm-field.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "collection-any-field",
+      "description": "A Collection that declares the extension needs an SDM field at the top level, in summaries, assets or item_assets.",
+      "error_pointer": ""
+    },
+    {
+      "path": "invalid/item-missing-identifier.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "identifier",
+      "description": "stac_extensions must contain the 1.1.0 identifier; the 1.0.0 identifier does not satisfy the 1.1.0 schema.",
+      "error_pointer": "/stac_extensions"
+    },
+    {
+      "path": "invalid/item-response-type-enum.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "enum-response-type",
+      "description": "sdm:response_type is a closed enum; abundance is not in it.",
+      "error_pointer": "/properties/sdm:response_type"
+    },
+    {
+      "path": "invalid/item-temporal-interval-enum.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "enum-temporal-interval",
+      "description": "sdm:temporal_interval is a closed enum; weekly is not in it.",
+      "error_pointer": "/properties/sdm:temporal_interval"
+    },
+    {
+      "path": "invalid/asset-season-enum.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "enum-season",
+      "description": "sdm:season is a closed enum (winter, spring, summer, fall); autumn is not in it.",
+      "error_pointer": "/assets/data/sdm:season"
+    },
+    {
+      "path": "invalid/item-month-range.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "range-month",
+      "description": "sdm:month is an integer from 1 to 12.",
+      "error_pointer": "/properties/sdm:month"
+    },
+    {
+      "path": "invalid/item-redlist-code-enum.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "enum-redlist-code",
+      "description": "taxon.redlist_code is a closed enum of IUCN Red List codes.",
+      "error_pointer": "/properties/sdm:taxon/redlist_code"
+    },
+    {
+      "path": "invalid/asset-uncertainty-type-enum.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "enum-uncertainty-type",
+      "description": "sdm:uncertainty_type is a closed enum; variance is not in it.",
+      "error_pointer": "/assets/uncertainty/sdm:uncertainty_type"
+    },
+    {
+      "path": "invalid/asset-h3-resolution-range.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "range-h3-resolution",
+      "description": "sdm:h3_resolution (deprecated) is an integer from 0 to 15.",
+      "error_pointer": "/assets/data/sdm:h3_resolution"
+    },
+    {
+      "path": "invalid/item-unknown-sdm-field.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "closed-namespace",
+      "description": "An sdm: key the schema does not define is rejected in Item properties.",
+      "error_pointer": "/properties/sdm:review_status"
+    },
+    {
+      "path": "invalid/item-response-curves-field.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "closed-namespace",
+      "description": "sdm:response_curves (a 1.1 draft field) is not a field: curves go in a diagnostics bundle asset.",
+      "error_pointer": "/properties/sdm:response_curves"
+    },
+    {
+      "path": "invalid/asset-unknown-sdm-field.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "closed-namespace",
+      "description": "An sdm: key the schema does not define is rejected in an Item asset.",
+      "error_pointer": "/assets/data/sdm:value_column"
+    },
+    {
+      "path": "invalid/item-method-empty.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "open-vocabulary-non-empty",
+      "description": "sdm:method is an open vocabulary but not an empty string.",
+      "error_pointer": "/properties/sdm:method"
+    },
+    {
+      "path": "invalid/item-value-range-length.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "value-range-pair",
+      "description": "sdm:value_range is a [min, max] pair.",
+      "error_pointer": "/properties/sdm:value_range"
+    },
+    {
+      "path": "invalid/item-env-datetime-length.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "env-datetime-pair",
+      "description": "sdm:env_datetime is a [start, end] pair.",
+      "error_pointer": "/properties/sdm:env_datetime"
+    },
+    {
+      "path": "invalid/item-taxon-missing-name.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "taxon-scientific-name",
+      "description": "A Taxon Object requires scientific_name.",
+      "error_pointer": "/properties/sdm:taxon/scientific_name"
+    },
+    {
+      "path": "invalid/item-taxon-unknown-key.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "taxon-closed",
+      "description": "A Taxon Object accepts no other keys.",
+      "error_pointer": "/properties/sdm:taxon/rank"
+    },
+    {
+      "path": "invalid/item-taxon-and-taxa.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "taxon-taxa-exclusive",
+      "description": "sdm:taxon and sdm:taxa are mutually exclusive on one node.",
+      "error_pointer": "/properties/sdm:taxa"
+    },
+    {
+      "path": "invalid/item-taxa-empty.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "taxa-non-empty",
+      "description": "sdm:taxa lists at least one taxon.",
+      "error_pointer": "/properties/sdm:taxa"
+    },
+    {
+      "path": "invalid/item-aggregation-missing-method.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "aggregation-method",
+      "description": "sdm:aggregation requires method.",
+      "error_pointer": "/properties/sdm:aggregation/method"
+    },
+    {
+      "path": "invalid/item-aggregation-draft-key.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "aggregation-closed",
+      "description": "sdm:aggregation accepts no other keys; rule (a 1.1 draft name) is spelled method.",
+      "error_pointer": "/properties/sdm:aggregation/rule"
+    },
+    {
+      "path": "invalid/item-aggregation-n-taxa-type.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "aggregation-n-taxa",
+      "description": "sdm:aggregation.n_taxa is an integer.",
+      "error_pointer": "/properties/sdm:aggregation/n_taxa"
+    },
+    {
+      "path": "invalid/item-predictor-missing-name.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "predictor-name",
+      "description": "A Predictor Object requires name.",
+      "error_pointer": "/properties/sdm:predictors/0/name"
+    },
+    {
+      "path": "invalid/item-predictor-temporal-enum.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "enum-predictor-temporal",
+      "description": "predictor.temporal is a closed enum (static, climatology, dynamic).",
+      "error_pointer": "/properties/sdm:predictors/0/temporal"
+    },
+    {
+      "path": "invalid/item-predictor-unknown-key.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "predictor-closed",
+      "description": "A Predictor Object accepts no other keys; the unit key is unit.",
+      "error_pointer": "/properties/sdm:predictors/0/units"
+    },
+    {
+      "path": "invalid/item-predictor-importance-missing-value.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "predictor-importance-value",
+      "description": "predictor.importance requires value.",
+      "error_pointer": "/properties/sdm:predictors/0/importance/value"
+    },
+    {
+      "path": "invalid/item-evaluation-metric-missing-value.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "evaluation-metric",
+      "description": "An evaluation metric requires name and value.",
+      "error_pointer": "/properties/sdm:evaluation/metrics/0/value"
+    },
+    {
+      "path": "invalid/item-evaluation-curve.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "evaluation-closed",
+      "description": "sdm:evaluation accepts only metrics and notes; a ROC curve goes in a diagnostics bundle asset.",
+      "error_pointer": "/properties/sdm:evaluation/roc"
+    },
+    {
+      "path": "invalid/item-evaluation-empty.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "evaluation-non-empty",
+      "description": "sdm:evaluation holds metrics, notes or both.",
+      "error_pointer": "/properties/sdm:evaluation"
+    },
+    {
+      "path": "invalid/asset-spatial-key-missing-column.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "spatial-key-column",
+      "description": "sdm:spatial_key requires column.",
+      "error_pointer": "/assets/data/sdm:spatial_key/column"
+    },
+    {
+      "path": "invalid/asset-spatial-key-resolution.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "spatial-key-resolution",
+      "description": "sdm:spatial_key.resolution is a non-negative integer.",
+      "error_pointer": "/assets/data/sdm:spatial_key/resolution"
+    },
+    {
+      "path": "invalid/asset-diagnostic-type.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "diagnostic-string",
+      "description": "sdm:diagnostic is one string, not a list.",
+      "error_pointer": "/assets/data/sdm:diagnostic"
+    },
+    {
+      "path": "invalid/item-v1.0.0-richness.json",
+      "schema": "sdm-1.0.0",
+      "valid": false,
+      "rule": "v1.0.0-enum-response-type",
+      "description": "Under the 1.0.0 identifier, richness is not a response type.",
+      "error_pointer": "/properties/sdm:response_type"
+    },
+    {
+      "path": "invalid/item-v1.0.0-annual.json",
+      "schema": "sdm-1.0.0",
+      "valid": false,
+      "rule": "v1.0.0-enum-temporal-interval",
+      "description": "Under the 1.0.0 identifier, annual is not a temporal interval.",
+      "error_pointer": "/properties/sdm:temporal_interval"
+    },
+    {
+      "path": "invalid/item-v1.0.0-taxa.json",
+      "schema": "sdm-1.0.0",
+      "valid": false,
+      "rule": "v1.0.0-closed-namespace",
+      "description": "Under the 1.0.0 identifier, sdm:taxa is an unknown sdm: key.",
+      "error_pointer": "/properties/sdm:taxa"
+    },
+    {
+      "path": "invalid/item-v1.0.0-predictor-object.json",
+      "schema": "sdm-1.0.0",
+      "valid": false,
+      "rule": "v1.0.0-predictors-strings",
+      "description": "Under the 1.0.0 identifier, sdm:predictors holds plain names only.",
+      "error_pointer": "/properties/sdm:predictors/0"
+    },
+    {
+      "path": "invalid/diagnostics-empty.json",
+      "schema": "diagnostics-1.1.0",
+      "valid": false,
+      "rule": "diagnostics-any-block",
+      "description": "A diagnostics bundle holds response_curves, variable_importance or evaluation.",
+      "error_pointer": ""
+    },
+    {
+      "path": "invalid/diagnostics-curve-missing-x.json",
+      "schema": "diagnostics-1.1.0",
+      "valid": false,
+      "rule": "diagnostics-curve-required",
+      "description": "A response curve requires predictor, x and y.",
+      "error_pointer": "/response_curves/0/x"
+    },
+    {
+      "path": "invalid/diagnostics-curve-type-enum.json",
+      "schema": "diagnostics-1.1.0",
+      "valid": false,
+      "rule": "enum-diagnostics-curve-type",
+      "description": "A response curve type is a closed enum (marginal, partial, ale, smooth).",
+      "error_pointer": "/response_curves/0/type"
+    },
+    {
+      "path": "invalid/diagnostics-importance-missing-value.json",
+      "schema": "diagnostics-1.1.0",
+      "valid": false,
+      "rule": "diagnostics-importance-required",
+      "description": "A variable importance entry requires predictor and value.",
+      "error_pointer": "/variable_importance/0/value"
+    },
+    {
+      "path": "invalid/diagnostics-roc-missing-tpr.json",
+      "schema": "diagnostics-1.1.0",
+      "valid": false,
+      "rule": "diagnostics-roc-required",
+      "description": "A ROC curve requires fpr and tpr.",
+      "error_pointer": "/evaluation/roc/tpr"
+    },
+    {
+      "path": "invalid/diagnostics-unequal-lengths.json",
+      "schema": "diagnostics-1.1.0",
+      "valid": false,
+      "rule": "diagnostics-equal-lengths",
+      "description": "The arrays of one curve have equal length. JSON Schema cannot express this: the file passes the schema and fails the reader check.",
+      "error_pointer": "/response_curves/0/y",
+      "schema_valid": true
+    }
+  ]
+}

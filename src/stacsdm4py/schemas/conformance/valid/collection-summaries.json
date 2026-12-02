@@ -1,0 +1,40 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+  ],
+  "type": "Collection",
+  "id": "collection-summaries",
+  "description": "Conformance fixture of the SDM extension.",
+  "license": "CC-BY-4.0",
+  "extent": {
+    "spatial": {
+      "bbox": [
+        [
+          -71,
+          40,
+          -65,
+          45
+        ]
+      ]
+    },
+    "temporal": {
+      "interval": [
+        [
+          "2019-01-01T00:00:00Z",
+          "2019-12-31T23:59:59Z"
+        ]
+      ]
+    }
+  },
+  "links": [],
+  "summaries": {
+    "sdm:response_type": [
+      "probability",
+      "richness"
+    ],
+    "sdm:source_authority": [
+      "Example Marine Institute"
+    ]
+  }
+}

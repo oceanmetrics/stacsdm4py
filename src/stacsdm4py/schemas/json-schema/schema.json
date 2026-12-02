@@ -1,0 +1,596 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json#",
+  "title": "Species Distribution Model (SDM) Extension",
+  "description": "STAC SDM Extension for STAC Items and STAC Collections describing species distribution / range / habitat-suitability models.",
+  "oneOf": [
+    {
+      "$comment": "This is the schema for STAC Items.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/stac_extensions"
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "properties",
+            "assets"
+          ],
+          "properties": {
+            "type": {
+              "const": "Feature"
+            },
+            "properties": {
+              "allOf": [
+                {
+                  "$comment": "Core SDM fields required on every SDM Item.",
+                  "required": [
+                    "sdm:response_type",
+                    "sdm:method",
+                    "sdm:source_authority",
+                    "sdm:temporal_interval"
+                  ]
+                },
+                {
+                  "$ref": "#/definitions/fields"
+                }
+              ]
+            },
+            "assets": {
+              "$comment": "This validates the SDM fields in Item Assets, but does not require them.",
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/definitions/fields"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "$comment": "This is the schema for STAC Collections.",
+      "type": "object",
+      "allOf": [
+        {
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "Collection"
+            }
+          }
+        },
+        {
+          "$ref": "#/definitions/stac_extensions"
+        }
+      ],
+      "anyOf": [
+        {
+          "$comment": "Top-level SDM fields on a Collection (e.g. a dataset). Requires the core descriptors.",
+          "allOf": [
+            {
+              "required": [
+                "sdm:response_type",
+                "sdm:method",
+                "sdm:source_authority",
+                "sdm:temporal_interval"
+              ]
+            },
+            {
+              "$ref": "#/definitions/fields"
+            }
+          ]
+        },
+        {
+          "$comment": "This validates the SDM fields in Collection Assets, but does not require them.",
+          "required": [
+            "assets"
+          ],
+          "properties": {
+            "assets": {
+              "type": "object",
+              "not": {
+                "additionalProperties": {
+                  "not": {
+                    "allOf": [
+                      {
+                        "$ref": "#/definitions/require_any_field"
+                      },
+                      {
+                        "$ref": "#/definitions/fields"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "$comment": "This validates the SDM fields in Item Asset Definitions. It doesn't require any fields.",
+          "required": [
+            "item_assets"
+          ],
+          "properties": {
+            "item_assets": {
+              "type": "object",
+              "not": {
+                "additionalProperties": {
+                  "not": {
+                    "allOf": [
+                      {
+                        "$ref": "#/definitions/require_any_field"
+                      },
+                      {
+                        "$ref": "#/definitions/fields"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "$comment": "This is the schema for the fields in Summaries. By default, only checks the existence of the properties, but not the schema of the summaries.",
+          "required": [
+            "summaries"
+          ],
+          "properties": {
+            "summaries": {
+              "$ref": "#/definitions/require_any_field"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "definitions": {
+    "stac_extensions": {
+      "type": "object",
+      "required": [
+        "stac_extensions"
+      ],
+      "properties": {
+        "stac_extensions": {
+          "type": "array",
+          "contains": {
+            "const": "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+          }
+        }
+      }
+    },
+    "require_any_field": {
+      "$comment": "Used to force the existence of at least one SDM field where the extension is declared.",
+      "anyOf": [
+        {"required": ["sdm:response_type"]},
+        {"required": ["sdm:value_unit"]},
+        {"required": ["sdm:value_range"]},
+        {"required": ["sdm:method"]},
+        {"required": ["sdm:method_detail"]},
+        {"required": ["sdm:source_authority"]},
+        {"required": ["sdm:derived_from"]},
+        {"required": ["sdm:predictors"]},
+        {"required": ["sdm:env_datetime"]},
+        {"required": ["sdm:temporal_interval"]},
+        {"required": ["sdm:climatological"]},
+        {"required": ["sdm:month"]},
+        {"required": ["sdm:season"]},
+        {"required": ["sdm:taxon"]},
+        {"required": ["sdm:sql_template"]},
+        {"required": ["sdm:h3_resolution"]},
+        {"required": ["sdm:taxa"]},
+        {"required": ["sdm:aggregation"]},
+        {"required": ["sdm:evaluation"]},
+        {"required": ["sdm:diagnostic"]},
+        {"required": ["sdm:predictor"]},
+        {"required": ["sdm:uncertainty_type"]},
+        {"required": ["sdm:of"]},
+        {"required": ["sdm:report_standard"]},
+        {"required": ["sdm:spatial_key"]}
+      ]
+    },
+    "fields": {
+      "$comment": "The SDM extension fields. Only fields prefixed sdm: are constrained here; all other fields pass through.",
+      "type": "object",
+      "properties": {
+        "sdm:response_type": {
+          "type": "string",
+          "$comment": "What the per-cell value represents.",
+          "enum": [
+            "occurrence",
+            "range",
+            "suitability",
+            "probability",
+            "density",
+            "biomass",
+            "mixed",
+            "richness",
+            "uncertainty"
+          ]
+        },
+        "sdm:value_unit": {
+          "type": "string",
+          "$comment": "Unit of the per-cell value, e.g. 'percent', 'animals_km2', 'kg_km2', 'unitless'."
+        },
+        "sdm:value_range": {
+          "type": "array",
+          "$comment": "Nominal [min, max] domain of the value (use raster:bands.statistics for observed extrema).",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number"
+          }
+        },
+        "sdm:method": {
+          "type": "string",
+          "$comment": "Modeling approach (open vocabulary). Seed values: env_envelope, expert_range_polygon, critical_habitat, core_area, density_surface_model, derived_merge.",
+          "minLength": 1
+        },
+        "sdm:method_detail": {
+          "type": "string",
+          "$comment": "Free-text detail about algorithm settings or the merge rule."
+        },
+        "sdm:source_authority": {
+          "type": "string",
+          "$comment": "Originating authority/provider (open vocabulary), e.g. AquaMaps, IUCN, BirdLife, NOAA NCCOS, NOAA SEFSC, NMFS, FWS, SWOT, BOEM, MarineSensitivity.",
+          "minLength": 1
+        },
+        "sdm:derived_from": {
+          "type": "array",
+          "$comment": "For derived/merged products: identifiers of the contributing datasets.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sdm:predictors": {
+          "type": "array",
+          "$comment": "Environmental predictor variables used by the model. Each entry is a Predictor Object, or a plain name (the 1.0.0 form, equivalent to an object with only 'name').",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/definitions/predictor"
+              }
+            ]
+          }
+        },
+        "sdm:env_datetime": {
+          "type": "array",
+          "$comment": "[start, end] vintage of the environmental layers used for prediction (distinct from the observation window in start_datetime/end_datetime). RFC 3339 strings; null allowed for an open end.",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": ["string", "null"]
+          }
+        },
+        "sdm:temporal_interval": {
+          "type": "string",
+          "$comment": "Granularity of the prediction interval.",
+          "enum": [
+            "static",
+            "annual",
+            "seasonal",
+            "monthly"
+          ]
+        },
+        "sdm:climatological": {
+          "type": "boolean",
+          "$comment": "True if the interval is a representative recurring period (e.g. a long-term-average February) rather than a literal calendar instant."
+        },
+        "sdm:month": {
+          "type": "integer",
+          "$comment": "Month of the prediction interval (1-12), for monthly products. Typically set per-asset or per-cube-step.",
+          "minimum": 1,
+          "maximum": 12
+        },
+        "sdm:season": {
+          "type": "string",
+          "$comment": "Season of the prediction interval, for seasonal products. Typically set per-asset or per-cube-step.",
+          "enum": [
+            "winter",
+            "spring",
+            "summer",
+            "fall"
+          ]
+        },
+        "sdm:taxon": {
+          "$comment": "The taxon the model predicts. Required at taxon-scoped nodes; omit or summarize on multi-taxon Collections. Mutually exclusive with sdm:taxa.",
+          "$ref": "#/definitions/taxon"
+        },
+        "sdm:taxa": {
+          "type": "array",
+          "$comment": "The taxa contributing to a multi-taxon surface (e.g. richness). Mutually exclusive with sdm:taxon.",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/taxon"
+          }
+        },
+        "sdm:aggregation": {
+          "type": "object",
+          "$comment": "How a multi-taxon value was formed from per-taxon surfaces.",
+          "required": [
+            "method"
+          ],
+          "properties": {
+            "method": {
+              "type": "string",
+              "$comment": "How the per-taxon surfaces were combined (open vocabulary). Recommended: sum, mean, max, min, weighted_sum, weighted_mean.",
+              "minLength": 1
+            },
+            "of": {
+              "type": "string",
+              "$comment": "The per-taxon quantity that was combined, preferably an sdm:response_type value (e.g. probability, range).",
+              "minLength": 1
+            },
+            "level": {
+              "type": "string",
+              "$comment": "Taxonomic or thematic level that defines the set of taxa (open vocabulary), e.g. all, group, class, order, family, genus, redlist.",
+              "minLength": 1
+            },
+            "group": {
+              "type": "string",
+              "$comment": "Name of the set at that level, e.g. shark, Cetacea, VU.",
+              "minLength": 1
+            },
+            "n_taxa": {
+              "type": "integer",
+              "$comment": "Number of taxa combined.",
+              "minimum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "sdm:evaluation": {
+          "type": "object",
+          "$comment": "Summary of model evaluation: a few named metrics and free-text notes. Curves (ROC etc.) belong in a diagnostics bundle asset, not here.",
+          "minProperties": 1,
+          "properties": {
+            "metrics": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "value"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "$comment": "Metric name (open vocabulary). Recommended lower-case: auc, tss, boyce, kappa, sensitivity, specificity, rmse, deviance_explained.",
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "number"
+                  },
+                  "partition": {
+                    "type": "string",
+                    "$comment": "Data the metric was computed on (open vocabulary). Recommended: train, validation, test, cv.",
+                    "minLength": 1
+                  },
+                  "threshold": {
+                    "type": "number",
+                    "$comment": "Threshold on the predicted value used for a threshold-dependent metric."
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "notes": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "sdm:diagnostic": {
+          "type": "string",
+          "$comment": "Asset-level. Kind of model diagnostic an asset with role 'diagnostic' holds (open vocabulary). Recommended: response_curve, variable_importance, roc, precision_recall, calibration, residuals, spatial_cv, bundle.",
+          "minLength": 1
+        },
+        "sdm:predictor": {
+          "type": "string",
+          "$comment": "Asset-level. Name of the predictor (an sdm:predictors name) that a per-predictor diagnostic or a predictor surface asset belongs to.",
+          "minLength": 1
+        },
+        "sdm:uncertainty_type": {
+          "type": "string",
+          "$comment": "Asset-level. Statistic an asset with role 'uncertainty' holds.",
+          "enum": [
+            "se",
+            "sd",
+            "cv",
+            "ci_lower",
+            "ci_upper",
+            "quantile",
+            "range"
+          ]
+        },
+        "sdm:of": {
+          "type": "string",
+          "$comment": "Asset-level. Key of the asset in the same Item or Collection that this asset qualifies (e.g. the data asset an uncertainty asset belongs to).",
+          "minLength": 1
+        },
+        "sdm:report_standard": {
+          "type": "string",
+          "$comment": "Asset-level. Reporting standard an asset with role 'report' follows (open vocabulary). Recommended: odmap, rmms.",
+          "minLength": 1
+        },
+        "sdm:spatial_key": {
+          "type": "object",
+          "$comment": "Asset-level. For a table with no geometry column: the column holding the identifier of a cell or place whose geometry is known elsewhere.",
+          "required": [
+            "column"
+          ],
+          "properties": {
+            "column": {
+              "type": "string",
+              "$comment": "Name of the identifier column.",
+              "minLength": 1
+            },
+            "scheme": {
+              "type": "string",
+              "$comment": "Identifier scheme (open vocabulary). Recommended: h3, s2, places, grid.",
+              "minLength": 1
+            },
+            "resolution": {
+              "type": "integer",
+              "$comment": "For a discrete global grid: the resolution (refinement level) of the identifiers.",
+              "minimum": 0
+            },
+            "href": {
+              "type": "string",
+              "$comment": "For schemes whose geometry cannot be computed from the identifier: where the geometries live.",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "sdm:sql_template": {
+          "type": "string",
+          "$comment": "Optional parameterized SQL that retrieves this surface from a backing store (e.g. a DuckDB SELECT returning cell-id/value), with {placeholders} filled from cube dimensions."
+        },
+        "sdm:h3_resolution": {
+          "type": "integer",
+          "$comment": "DEPRECATED since 1.1.0 in favour of sdm:spatial_key (scheme h3, resolution). For H3-hexagon-indexed assets, the H3 resolution (0-15) of the cell-id column.",
+          "minimum": 0,
+          "maximum": 15
+        }
+      },
+      "patternProperties": {
+        "^(?!sdm:)": {}
+      },
+      "additionalProperties": false,
+      "not": {
+        "$comment": "sdm:taxon (one taxon) and sdm:taxa (a multi-taxon surface) are mutually exclusive on one node.",
+        "required": [
+          "sdm:taxon",
+          "sdm:taxa"
+        ]
+      }
+    },
+    "taxon": {
+      "type": "object",
+      "$comment": "Taxon Object, used by sdm:taxon and by each entry of sdm:taxa.",
+      "required": [
+        "scientific_name"
+      ],
+      "properties": {
+        "scientific_name": {
+          "type": "string"
+        },
+        "common_name": {
+          "type": "string"
+        },
+        "authorities": {
+          "type": "object",
+          "$comment": "Cross-references to taxonomic authorities by their native identifier.",
+          "properties": {
+            "worms": {
+              "type": ["integer", "string"]
+            },
+            "gbif": {
+              "type": ["integer", "string"]
+            },
+            "itis": {
+              "type": ["integer", "string"]
+            },
+            "iucn": {
+              "type": ["integer", "string"]
+            },
+            "botw": {
+              "type": ["integer", "string"]
+            }
+          },
+          "additionalProperties": false
+        },
+        "group": {
+          "type": "string",
+          "$comment": "Coarse taxonomic group, e.g. fish, bird, mammal, reptile, invertebrate."
+        },
+        "redlist_code": {
+          "type": "string",
+          "enum": ["EX", "EW", "CR", "EN", "VU", "NT", "LC", "DD", "NE"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "predictor": {
+      "type": "object",
+      "$comment": "Predictor Object: one environmental predictor of the model and where its surface can be read.",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "$comment": "Short name, unique within sdm:predictors; referenced by sdm:predictor and by the diagnostics bundle.",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        },
+        "temporal": {
+          "type": "string",
+          "$comment": "static: time-invariant (e.g. bathymetry); climatology: a recurring long-term mean; dynamic: contemporaneous with the prediction.",
+          "enum": [
+            "static",
+            "climatology",
+            "dynamic"
+          ]
+        },
+        "depth": {
+          "type": [
+            "number",
+            "string"
+          ],
+          "$comment": "Depth the predictor was taken at: metres below the surface (positive down), or a named level such as surface, bottom, mean."
+        },
+        "importance": {
+          "type": "object",
+          "$comment": "Overall importance of the predictor in the model.",
+          "required": [
+            "value"
+          ],
+          "properties": {
+            "value": {
+              "type": "number"
+            },
+            "metric": {
+              "type": "string",
+              "$comment": "What the value measures (open vocabulary). Recommended: permutation, contribution, deviance_explained, gain, shap.",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "asset": {
+          "type": "string",
+          "$comment": "Key of an asset in this Item or Collection that holds the predictor surface.",
+          "minLength": 1
+        },
+        "href": {
+          "type": "string",
+          "$comment": "Link to an external STAC Item or Collection, or a file, that holds the predictor surface.",
+          "minLength": 1
+        },
+        "variable": {
+          "type": "string",
+          "$comment": "Name of the variable (e.g. a cube:variables key) when the source is a data cube.",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

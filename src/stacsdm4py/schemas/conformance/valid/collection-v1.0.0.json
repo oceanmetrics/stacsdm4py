@@ -1,0 +1,35 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://marinesensitivity.github.io/stac-sdm/v1.0.0/schema.json"
+  ],
+  "type": "Collection",
+  "id": "collection-v1.0.0",
+  "description": "Conformance fixture of the SDM extension.",
+  "license": "CC-BY-4.0",
+  "extent": {
+    "spatial": {
+      "bbox": [
+        [
+          -71,
+          40,
+          -65,
+          45
+        ]
+      ]
+    },
+    "temporal": {
+      "interval": [
+        [
+          "2019-01-01T00:00:00Z",
+          "2019-12-31T23:59:59Z"
+        ]
+      ]
+    }
+  },
+  "sdm:response_type": "probability",
+  "sdm:method": "gam",
+  "sdm:source_authority": "Example Marine Institute",
+  "sdm:temporal_interval": "static",
+  "links": []
+}

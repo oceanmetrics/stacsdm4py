@@ -1,0 +1,11 @@
+{
+  "variable_importance": [
+    {
+      "predictor": "depth",
+      "value": 0.41
+    }
+  ],
+  "shap_summary": {
+    "note": "unknown keys pass through"
+  }
+}

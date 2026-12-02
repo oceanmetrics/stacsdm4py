@@ -1,0 +1,85 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://stac-extensions.github.io/version/v1.2.0/schema.json",
+    "https://stac-extensions.github.io/scientific/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/item-assets/v1.0.0/schema.json",
+    "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+  ],
+  "type": "Collection",
+  "id": "msens-v7-am_0.05",
+  "title": "AquaMaps habitat suitability (0.05 degree), MarineSensitivity v7",
+  "description": "AquaMaps environmental-envelope habitat-suitability surfaces for marine taxa, downscaled to the MarineSensitivity 0.05-degree grid. One Item per taxon; per-cell suitability stored as model_cell rows and served statically (GeoParquet) and dynamically (DuckDB SQL via TiTiler).",
+  "license": "CC-BY-4.0",
+  "extent": {
+    "spatial": {
+      "bbox": [
+        [
+          -180,
+          -18,
+          180,
+          75
+        ]
+      ]
+    },
+    "temporal": {
+      "interval": [
+        [
+          "2019-01-01T00:00:00Z",
+          "2019-12-31T23:59:59Z"
+        ]
+      ]
+    }
+  },
+  "version": "v7",
+  "deprecated": false,
+  "sci:citation": "Kaschner, K., Kesner-Reyes, K., Garilao, C., et al. (2019). AquaMaps: Predicted range maps for aquatic species. www.aquamaps.org",
+  "sdm:response_type": "suitability",
+  "sdm:value_unit": "percent",
+  "sdm:value_range": [
+    0,
+    100
+  ],
+  "sdm:method": "env_envelope",
+  "sdm:source_authority": "AquaMaps",
+  "sdm:temporal_interval": "static",
+  "sdm:predictors": [
+    "depth",
+    "temperature",
+    "salinity",
+    "primary_production",
+    "sea_ice_concentration",
+    "distance_to_land"
+  ],
+  "item_assets": {
+    "data": {
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ],
+      "title": "Per-taxon suitability surfaces (GeoParquet of model_cell rows)"
+    }
+  },
+  "summaries": {
+    "sdm:source_authority": [
+      "AquaMaps"
+    ],
+    "sdm:response_type": [
+      "suitability"
+    ]
+  },
+  "links": [
+    {
+      "rel": "root",
+      "href": "https://marinesensitivity.org/stac/catalog.json"
+    },
+    {
+      "rel": "self",
+      "href": "https://marinesensitivity.org/stac/v7/am_0.05/collection.json"
+    },
+    {
+      "rel": "item",
+      "href": "https://marinesensitivity.org/stac/v7/am_0.05/msens-v7-am_0.05-Gadus_morhua.json"
+    }
+  ]
+}

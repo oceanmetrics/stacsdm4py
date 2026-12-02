@@ -1,0 +1,258 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://oceanmetrics.io/stac-sdm/v1.1.0/diagnostics.json#",
+  "title": "SDM diagnostics bundle",
+  "description": "Model diagnostics of a species distribution model as data, so a viewer can draw them: response curves, variable importance and evaluation curves. Linked from a STAC Asset with role 'diagnostic' and sdm:diagnostic 'bundle' (SDM extension v1.1.0). Only the listed keys are constrained; other keys pass through, so a producer can add diagnostics of its own. Checks this schema cannot express and a reader must make: within one response curve, y, lower, upper and density have the same length as x; within roc, tpr and thresholds have the same length as fpr; within precision_recall, precision and thresholds have the same length as recall; within calibration, observed and n have the same length as predicted.",
+  "type": "object",
+  "anyOf": [
+    {"required": ["response_curves"]},
+    {"required": ["variable_importance"]},
+    {"required": ["evaluation"]}
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "$comment": "RECOMMENDED: the identifier of this schema, so the file says what it is."
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "response_curves": {
+      "type": "array",
+      "$comment": "The response of the prediction to each predictor (term plots).",
+      "items": {
+        "$ref": "#/definitions/response_curve"
+      }
+    },
+    "variable_importance": {
+      "type": "array",
+      "$comment": "Overall importance of each predictor.",
+      "items": {
+        "$ref": "#/definitions/importance"
+      }
+    },
+    "evaluation": {
+      "type": "object",
+      "$comment": "Evaluation metrics and the curves behind them.",
+      "properties": {
+        "metrics": {
+          "type": "array",
+          "$comment": "Same shape as sdm:evaluation.metrics in the STAC document.",
+          "items": {
+            "$ref": "#/definitions/metric"
+          }
+        },
+        "roc": {
+          "$ref": "#/definitions/roc"
+        },
+        "precision_recall": {
+          "$ref": "#/definitions/precision_recall"
+        },
+        "calibration": {
+          "$ref": "#/definitions/calibration"
+        }
+      }
+    }
+  },
+  "definitions": {
+    "numbers": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "nullable_numbers": {
+      "type": "array",
+      "$comment": "null marks a position with no estimate.",
+      "items": {
+        "type": ["number", "null"]
+      }
+    },
+    "response_curve": {
+      "type": "object",
+      "required": [
+        "predictor",
+        "x",
+        "y"
+      ],
+      "properties": {
+        "predictor": {
+          "type": "string",
+          "$comment": "The predictor's name, as in sdm:predictors.",
+          "minLength": 1
+        },
+        "unit": {
+          "type": "string",
+          "$comment": "Unit of x."
+        },
+        "type": {
+          "type": "string",
+          "$comment": "marginal: other predictors held at a reference value; partial: partial dependence, averaged over the other predictors; ale: accumulated local effects; smooth: a fitted additive term (e.g. a GAM smooth on the link scale).",
+          "enum": [
+            "marginal",
+            "partial",
+            "ale",
+            "smooth"
+          ]
+        },
+        "x": {
+          "type": "array",
+          "$comment": "Predictor values: numbers, or category labels for a categorical predictor.",
+          "minItems": 1,
+          "items": {
+            "type": ["number", "string"]
+          }
+        },
+        "y": {
+          "$comment": "Response at each x.",
+          "$ref": "#/definitions/nullable_numbers"
+        },
+        "lower": {
+          "$comment": "Lower bound of the interval around y at each x.",
+          "$ref": "#/definitions/nullable_numbers"
+        },
+        "upper": {
+          "$comment": "Upper bound of the interval around y at each x.",
+          "$ref": "#/definitions/nullable_numbers"
+        },
+        "density": {
+          "$comment": "Share of the training records (or cells) at each x, for a rug or a shaded band.",
+          "$ref": "#/definitions/nullable_numbers"
+        }
+      }
+    },
+    "importance": {
+      "type": "object",
+      "required": [
+        "predictor",
+        "value"
+      ],
+      "properties": {
+        "predictor": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "number"
+        },
+        "sd": {
+          "type": "number",
+          "$comment": "Standard deviation of the value over repeats (e.g. permutations or folds).",
+          "minimum": 0
+        },
+        "metric": {
+          "type": "string",
+          "$comment": "What the value measures (open vocabulary). Recommended: permutation, contribution, deviance_explained, gain, shap.",
+          "minLength": 1
+        }
+      }
+    },
+    "metric": {
+      "type": "object",
+      "required": [
+        "name",
+        "value"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "value": {
+          "type": "number"
+        },
+        "partition": {
+          "type": "string",
+          "minLength": 1
+        },
+        "threshold": {
+          "type": "number"
+        }
+      }
+    },
+    "roc": {
+      "type": "object",
+      "$comment": "Receiver operating characteristic curve.",
+      "required": [
+        "fpr",
+        "tpr"
+      ],
+      "properties": {
+        "fpr": {
+          "$comment": "False positive rates.",
+          "$ref": "#/definitions/numbers"
+        },
+        "tpr": {
+          "$comment": "True positive rates, one per fpr.",
+          "$ref": "#/definitions/numbers"
+        },
+        "thresholds": {
+          "$comment": "Threshold on the predicted value at each point.",
+          "$ref": "#/definitions/nullable_numbers"
+        },
+        "auc": {
+          "type": "number"
+        },
+        "partition": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "precision_recall": {
+      "type": "object",
+      "$comment": "Precision-recall curve.",
+      "required": [
+        "recall",
+        "precision"
+      ],
+      "properties": {
+        "recall": {
+          "$ref": "#/definitions/numbers"
+        },
+        "precision": {
+          "$comment": "One per recall.",
+          "$ref": "#/definitions/numbers"
+        },
+        "thresholds": {
+          "$ref": "#/definitions/nullable_numbers"
+        },
+        "auc": {
+          "type": "number"
+        },
+        "partition": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "calibration": {
+      "type": "object",
+      "$comment": "Calibration (reliability) curve: mean predicted value against observed frequency, per bin.",
+      "required": [
+        "predicted",
+        "observed"
+      ],
+      "properties": {
+        "predicted": {
+          "$ref": "#/definitions/numbers"
+        },
+        "observed": {
+          "$comment": "One per predicted.",
+          "$ref": "#/definitions/numbers"
+        },
+        "n": {
+          "$comment": "Number of records in each bin.",
+          "$ref": "#/definitions/numbers"
+        },
+        "partition": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

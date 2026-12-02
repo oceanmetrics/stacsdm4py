@@ -1,0 +1,122 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://stac-extensions.github.io/table/v1.2.0/schema.json",
+    "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+  ],
+  "type": "Feature",
+  "id": "example-keyed-Stenella_frontalis",
+  "bbox": [
+    -98,
+    18,
+    -80,
+    31
+  ],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          -98,
+          18
+        ],
+        [
+          -80,
+          18
+        ],
+        [
+          -80,
+          31
+        ],
+        [
+          -98,
+          31
+        ],
+        [
+          -98,
+          18
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "datetime": null,
+    "start_datetime": "2003-01-01T00:00:00Z",
+    "end_datetime": "2019-12-31T23:59:59Z",
+    "title": "Density of Stenella frontalis (Atlantic spotted dolphin) by H3 cell and by place",
+    "description": "Illustrative keyed tables: the same density surface summarised to H3 cells and to the places of a gazetteer. Neither table has a geometry column; sdm:spatial_key names the identifier column and says where the geometry comes from. All hrefs are placeholders.",
+    "sdm:response_type": "density",
+    "sdm:value_unit": "animals_km2",
+    "sdm:method": "density_surface_model",
+    "sdm:source_authority": "Example Marine Institute",
+    "sdm:temporal_interval": "static",
+    "sdm:taxon": {
+      "scientific_name": "Stenella frontalis",
+      "common_name": "Atlantic spotted dolphin",
+      "group": "mammal",
+      "authorities": {
+        "worms": 137116,
+        "itis": 180432
+      },
+      "redlist_code": "LC"
+    }
+  },
+  "links": [
+    {
+      "rel": "self",
+      "href": "https://example.org/stac/keyed/example-keyed-Stenella_frontalis.json"
+    }
+  ],
+  "assets": {
+    "h3": {
+      "href": "https://example.org/sdm/stenella_frontalis/density_h3_res5.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ],
+      "title": "Mean density per H3 cell, resolution 5",
+      "sdm:spatial_key": {
+        "column": "h3",
+        "scheme": "h3",
+        "resolution": 5
+      },
+      "table:columns": [
+        {
+          "name": "h3",
+          "type": "string",
+          "description": "H3 cell index"
+        },
+        {
+          "name": "value",
+          "type": "double",
+          "description": "mean density (animals_km2)"
+        }
+      ]
+    },
+    "places": {
+      "href": "https://example.org/sdm/stenella_frontalis/density_by_sanctuary.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ],
+      "title": "Mean density per national marine sanctuary",
+      "sdm:spatial_key": {
+        "column": "place_id",
+        "scheme": "places",
+        "href": "https://example.org/places/marine_sanctuaries.parquet"
+      },
+      "table:columns": [
+        {
+          "name": "place_id",
+          "type": "string",
+          "description": "identifier of the place in the gazetteer"
+        },
+        {
+          "name": "value",
+          "type": "double",
+          "description": "area-weighted mean density (animals_km2)"
+        }
+      ]
+    }
+  }
+}

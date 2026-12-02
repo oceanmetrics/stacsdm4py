@@ -1,0 +1,291 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/scientific/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.1.0/schema.json",
+    "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+  ],
+  "type": "Feature",
+  "id": "example-gam-Gadus_morhua-2019",
+  "bbox": [
+    -71,
+    40,
+    -65,
+    45
+  ],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          -71,
+          40
+        ],
+        [
+          -65,
+          40
+        ],
+        [
+          -65,
+          45
+        ],
+        [
+          -71,
+          45
+        ],
+        [
+          -71,
+          40
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "datetime": null,
+    "start_datetime": "2019-01-01T00:00:00Z",
+    "end_datetime": "2019-12-31T23:59:59Z",
+    "title": "Probability of occurrence of Gadus morhua (Atlantic cod), 2019",
+    "description": "Illustrative presence-absence generalized additive model fitted to bottom-trawl survey hauls and predicted for one calendar year. Shows the v1.1.0 predictor, evaluation, diagnostics, uncertainty, observation, effort and report conventions. All hrefs are placeholders.",
+    "proj:epsg": 4326,
+    "sci:citation": "Example Marine Institute (2026). Illustrative distribution model of Atlantic cod.",
+    "sdm:response_type": "probability",
+    "sdm:value_unit": "unitless",
+    "sdm:value_range": [
+      0,
+      1
+    ],
+    "sdm:method": "gam",
+    "sdm:method_detail": "Binomial GAM with thin-plate smooths (k = 5) of each predictor; 5-fold spatially blocked cross-validation.",
+    "sdm:source_authority": "Example Marine Institute",
+    "sdm:temporal_interval": "annual",
+    "sdm:climatological": false,
+    "sdm:env_datetime": [
+      "2019-01-01T00:00:00Z",
+      "2019-12-31T23:59:59Z"
+    ],
+    "sdm:taxon": {
+      "scientific_name": "Gadus morhua",
+      "common_name": "Atlantic cod",
+      "group": "fish",
+      "authorities": {
+        "worms": 126436,
+        "gbif": 2218468
+      },
+      "redlist_code": "VU"
+    },
+    "sdm:predictors": [
+      {
+        "name": "depth",
+        "title": "Seafloor depth",
+        "unit": "m",
+        "temporal": "static",
+        "importance": {
+          "value": 0.41,
+          "metric": "permutation"
+        },
+        "asset": "predictor_depth"
+      },
+      {
+        "name": "bottom_temperature",
+        "title": "Bottom temperature",
+        "description": "Annual mean of monthly bottom temperature from an ocean reanalysis.",
+        "unit": "degC",
+        "temporal": "dynamic",
+        "depth": "bottom",
+        "importance": {
+          "value": 0.37,
+          "metric": "permutation"
+        },
+        "href": "https://example.org/stac/ocean-reanalysis/collection.json",
+        "variable": "thetao_bottom"
+      },
+      {
+        "name": "salinity",
+        "title": "Salinity at 50 m",
+        "unit": "psu",
+        "temporal": "climatology",
+        "depth": 50,
+        "importance": {
+          "value": 0.22,
+          "metric": "permutation"
+        },
+        "href": "https://example.org/stac/ocean-climatology/salinity.json"
+      }
+    ],
+    "sdm:evaluation": {
+      "metrics": [
+        {
+          "name": "auc",
+          "value": 0.93,
+          "partition": "train"
+        },
+        {
+          "name": "auc",
+          "value": 0.88,
+          "partition": "cv"
+        },
+        {
+          "name": "tss",
+          "value": 0.61,
+          "partition": "cv",
+          "threshold": 0.35
+        }
+      ],
+      "notes": "Cross-validation folds are 50 km spatial blocks. Predictions on the shelf break extrapolate beyond sampled depths."
+    }
+  },
+  "links": [
+    {
+      "rel": "self",
+      "href": "https://example.org/stac/sdm/example-gam-Gadus_morhua-2019.json"
+    },
+    {
+      "rel": "describedby",
+      "href": "https://example.org/sdm/gadus_morhua/rmms.json",
+      "type": "application/json",
+      "title": "Full RMMS record"
+    }
+  ],
+  "assets": {
+    "data": {
+      "href": "https://example.org/sdm/gadus_morhua/2019/probability.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "data"
+      ],
+      "title": "Probability of occurrence",
+      "file:checksum": "1220a3f5c0de9b1e47d2608c5f3a7e9140b6d82c7f15e3a09b4c6d8e2f1a0b3c5d7e",
+      "raster:bands": [
+        {
+          "data_type": "float32",
+          "nodata": "nan",
+          "spatial_resolution": 5000
+        }
+      ]
+    },
+    "uncertainty": {
+      "href": "https://example.org/sdm/gadus_morhua/2019/probability_se.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "uncertainty"
+      ],
+      "title": "Standard error of the probability of occurrence",
+      "sdm:uncertainty_type": "se",
+      "sdm:of": "data",
+      "raster:bands": [
+        {
+          "data_type": "float32",
+          "nodata": "nan",
+          "spatial_resolution": 5000
+        }
+      ]
+    },
+    "predictor_depth": {
+      "href": "https://example.org/sdm/predictors/depth.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "predictor"
+      ],
+      "title": "Seafloor depth on the prediction grid",
+      "sdm:predictor": "depth",
+      "raster:bands": [
+        {
+          "data_type": "float32",
+          "unit": "m",
+          "nodata": "nan",
+          "spatial_resolution": 5000
+        }
+      ]
+    },
+    "observations": {
+      "href": "https://example.org/sdm/gadus_morhua/2019/hauls_catch.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "observations"
+      ],
+      "title": "Presence or absence of cod per trawl haul (GeoParquet points)"
+    },
+    "effort": {
+      "href": "https://example.org/sdm/surveys/2019/haul_tracks.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "effort"
+      ],
+      "title": "Trawl haul tracks of the survey (GeoParquet lines)"
+    },
+    "diagnostics": {
+      "href": "https://example.org/sdm/gadus_morhua/2019/diagnostics.json",
+      "type": "application/json",
+      "roles": [
+        "diagnostic"
+      ],
+      "title": "Diagnostics bundle: response curves, variable importance, ROC and calibration as data",
+      "sdm:diagnostic": "bundle"
+    },
+    "response_depth": {
+      "href": "https://example.org/sdm/gadus_morhua/2019/response_depth.svg",
+      "type": "image/svg+xml",
+      "roles": [
+        "diagnostic"
+      ],
+      "title": "Response curve: depth",
+      "sdm:diagnostic": "response_curve",
+      "sdm:predictor": "depth"
+    },
+    "response_bottom_temperature": {
+      "href": "https://example.org/sdm/gadus_morhua/2019/response_bottom_temperature.svg",
+      "type": "image/svg+xml",
+      "roles": [
+        "diagnostic"
+      ],
+      "title": "Response curve: bottom temperature",
+      "sdm:diagnostic": "response_curve",
+      "sdm:predictor": "bottom_temperature"
+    },
+    "variable_importance": {
+      "href": "https://example.org/sdm/gadus_morhua/2019/variable_importance.png",
+      "type": "image/png",
+      "roles": [
+        "diagnostic"
+      ],
+      "title": "Permutation importance of the predictors",
+      "sdm:diagnostic": "variable_importance"
+    },
+    "roc": {
+      "href": "https://example.org/sdm/gadus_morhua/2019/roc.png",
+      "type": "image/png",
+      "roles": [
+        "diagnostic"
+      ],
+      "title": "ROC curve, cross-validated",
+      "sdm:diagnostic": "roc"
+    },
+    "odmap": {
+      "href": "https://example.org/sdm/gadus_morhua/2019/odmap.csv",
+      "type": "text/csv",
+      "roles": [
+        "report"
+      ],
+      "title": "ODMAP v1.0 protocol",
+      "sdm:report_standard": "odmap"
+    },
+    "model": {
+      "href": "https://example.org/sdm/gadus_morhua/2019/model.rds",
+      "type": "application/octet-stream",
+      "roles": [
+        "model"
+      ],
+      "title": "Fitted model object (R, mgcv)"
+    },
+    "code": {
+      "href": "https://example.org/sdm/gadus_morhua/2019/fit_predict.R",
+      "type": "text/plain",
+      "roles": [
+        "code"
+      ],
+      "title": "Script that fits the model and writes the surfaces"
+    }
+  }
+}

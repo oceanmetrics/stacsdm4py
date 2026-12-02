@@ -1,0 +1,115 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+  ],
+  "type": "Feature",
+  "id": "msens-v7-am_0.05-Gadus_morhua",
+  "bbox": [
+    -180,
+    -18,
+    180,
+    75
+  ],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          -180,
+          -18
+        ],
+        [
+          180,
+          -18
+        ],
+        [
+          180,
+          75
+        ],
+        [
+          -180,
+          75
+        ],
+        [
+          -180,
+          -18
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "datetime": "2019-01-01T00:00:00Z",
+    "title": "AquaMaps habitat suitability for Gadus morhua, v7",
+    "description": "AquaMaps environmental-envelope habitat suitability (0-100) downscaled to the MarineSensitivity 0.05-degree grid.",
+    "proj:epsg": 4326,
+    "proj:shape": [
+      1860,
+      7200
+    ],
+    "proj:transform": [
+      0.05,
+      0,
+      -180,
+      0,
+      -0.05,
+      75,
+      0,
+      0,
+      1
+    ],
+    "sdm:response_type": "suitability",
+    "sdm:value_unit": "percent",
+    "sdm:value_range": [
+      0,
+      100
+    ],
+    "sdm:method": "env_envelope",
+    "sdm:source_authority": "AquaMaps",
+    "sdm:temporal_interval": "static",
+    "sdm:predictors": [
+      "depth",
+      "temperature",
+      "salinity",
+      "primary_production",
+      "sea_ice_concentration",
+      "distance_to_land"
+    ],
+    "sdm:env_datetime": [
+      "2000-01-01T00:00:00Z",
+      "2014-12-31T00:00:00Z"
+    ],
+    "sdm:taxon": {
+      "scientific_name": "Gadus morhua",
+      "common_name": "Atlantic cod",
+      "group": "fish",
+      "authorities": {
+        "worms": 126436,
+        "gbif": 2218468
+      },
+      "redlist_code": "VU"
+    }
+  },
+  "links": [
+    {
+      "rel": "self",
+      "href": "https://marinesensitivity.org/stac/v7/am_0.05/msens-v7-am_0.05-Gadus_morhua.json"
+    },
+    {
+      "rel": "collection",
+      "href": "https://marinesensitivity.org/stac/v7/am_0.05/collection.json"
+    }
+  ],
+  "assets": {
+    "data": {
+      "href": "https://file.marinesensitivity.org/big/v7/sdm_parquet/am_0.05/model_cell.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ],
+      "title": "AquaMaps suitability surfaces (GeoParquet of model_cell rows)"
+    }
+  },
+  "collection": "msens-v7-am_0.05"
+}

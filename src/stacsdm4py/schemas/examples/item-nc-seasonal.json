@@ -1,0 +1,146 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json",
+    "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+  ],
+  "type": "Feature",
+  "id": "msens-v7-nc_atl_birds_dens-ATPU",
+  "bbox": [
+    -82,
+    24,
+    -65,
+    45
+  ],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          -82,
+          24
+        ],
+        [
+          -65,
+          24
+        ],
+        [
+          -65,
+          45
+        ],
+        [
+          -82,
+          45
+        ],
+        [
+          -82,
+          24
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "datetime": null,
+    "start_datetime": "1980-01-01T00:00:00Z",
+    "end_datetime": "2017-12-31T23:59:59Z",
+    "title": "NCCOS seasonal density for Fratercula arctica (Atlantic puffin), v7",
+    "description": "Long-term (1980-2017) seasonal relative density surfaces from NCCOS Atlantic seabird models. One Cloud-Optimized GeoTIFF asset per season; the season is carried on each asset as sdm:season.",
+    "sdm:response_type": "density",
+    "sdm:value_unit": "birds_km2",
+    "sdm:method": "density_surface_model",
+    "sdm:source_authority": "NOAA NCCOS",
+    "sdm:temporal_interval": "seasonal",
+    "sdm:climatological": true,
+    "sdm:taxon": {
+      "scientific_name": "Fratercula arctica",
+      "common_name": "Atlantic puffin",
+      "group": "bird",
+      "authorities": {
+        "worms": 137135,
+        "gbif": 2481354
+      },
+      "redlist_code": "VU"
+    }
+  },
+  "links": [
+    {
+      "rel": "self",
+      "href": "https://marinesensitivity.org/stac/v7/nc_atl_birds_dens/msens-v7-nc_atl_birds_dens-ATPU.json"
+    },
+    {
+      "rel": "collection",
+      "href": "https://marinesensitivity.org/stac/v7/nc_atl_birds_dens/collection.json"
+    }
+  ],
+  "assets": {
+    "spring": {
+      "href": "https://file.marinesensitivity.org/cog/sdm/raw/nc_atl_birds_dens/ATPU_spring.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "data"
+      ],
+      "title": "Spring relative density",
+      "sdm:season": "spring",
+      "raster:bands": [
+        {
+          "data_type": "float32",
+          "unit": "birds_km2",
+          "spatial_resolution": 5500,
+          "nodata": "nan"
+        }
+      ]
+    },
+    "summer": {
+      "href": "https://file.marinesensitivity.org/cog/sdm/raw/nc_atl_birds_dens/ATPU_summer.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "data"
+      ],
+      "title": "Summer relative density",
+      "sdm:season": "summer",
+      "raster:bands": [
+        {
+          "data_type": "float32",
+          "unit": "birds_km2",
+          "spatial_resolution": 5500,
+          "nodata": "nan"
+        }
+      ]
+    },
+    "fall": {
+      "href": "https://file.marinesensitivity.org/cog/sdm/raw/nc_atl_birds_dens/ATPU_fall.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "data"
+      ],
+      "title": "Fall relative density",
+      "sdm:season": "fall",
+      "raster:bands": [
+        {
+          "data_type": "float32",
+          "unit": "birds_km2",
+          "spatial_resolution": 5500,
+          "nodata": "nan"
+        }
+      ]
+    },
+    "winter": {
+      "href": "https://file.marinesensitivity.org/cog/sdm/raw/nc_atl_birds_dens/ATPU_winter.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "data"
+      ],
+      "title": "Winter relative density",
+      "sdm:season": "winter",
+      "raster:bands": [
+        {
+          "data_type": "float32",
+          "unit": "birds_km2",
+          "spatial_resolution": 5500,
+          "nodata": "nan"
+        }
+      ]
+    }
+  },
+  "collection": "msens-v7-nc_atl_birds_dens"
+}

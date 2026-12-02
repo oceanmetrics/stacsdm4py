@@ -1,0 +1,42 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://stac-extensions.github.io/item-assets/v1.0.0/schema.json",
+    "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+  ],
+  "type": "Collection",
+  "id": "collection-item-assets",
+  "description": "Conformance fixture of the SDM extension.",
+  "license": "CC-BY-4.0",
+  "extent": {
+    "spatial": {
+      "bbox": [
+        [
+          -71,
+          40,
+          -65,
+          45
+        ]
+      ]
+    },
+    "temporal": {
+      "interval": [
+        [
+          "2019-01-01T00:00:00Z",
+          "2019-12-31T23:59:59Z"
+        ]
+      ]
+    }
+  },
+  "links": [],
+  "item_assets": {
+    "uncertainty": {
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "uncertainty"
+      ],
+      "title": "Standard error",
+      "sdm:uncertainty_type": "se"
+    }
+  }
+}

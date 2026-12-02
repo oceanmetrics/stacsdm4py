@@ -1,0 +1,66 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://marinesensitivity.github.io/stac-sdm/v1.0.0/schema.json"
+  ],
+  "type": "Feature",
+  "id": "item-v1.0.0-taxa",
+  "bbox": [
+    -71,
+    40,
+    -65,
+    45
+  ],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          -71,
+          40
+        ],
+        [
+          -65,
+          40
+        ],
+        [
+          -65,
+          45
+        ],
+        [
+          -71,
+          45
+        ],
+        [
+          -71,
+          40
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "datetime": "2019-01-01T00:00:00Z",
+    "sdm:response_type": "probability",
+    "sdm:method": "gam",
+    "sdm:source_authority": "Example Marine Institute",
+    "sdm:temporal_interval": "static",
+    "sdm:taxa": [
+      {
+        "scientific_name": "Gadus morhua",
+        "common_name": "Atlantic cod",
+        "group": "fish",
+        "redlist_code": "VU"
+      }
+    ]
+  },
+  "links": [],
+  "assets": {
+    "data": {
+      "href": "https://example.org/sdm/surface.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "data"
+      ]
+    }
+  }
+}

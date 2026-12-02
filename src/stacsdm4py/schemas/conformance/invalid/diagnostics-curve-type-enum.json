@@ -1,0 +1,49 @@
+{
+  "$schema": "https://oceanmetrics.io/stac-sdm/v1.1.0/diagnostics.json",
+  "response_curves": [
+    {
+      "predictor": "depth",
+      "unit": "m",
+      "type": "pdp",
+      "x": [
+        20,
+        100,
+        300
+      ],
+      "y": [
+        0.1,
+        0.6,
+        0.2
+      ]
+    }
+  ],
+  "variable_importance": [
+    {
+      "predictor": "depth",
+      "value": 0.41,
+      "metric": "permutation"
+    }
+  ],
+  "evaluation": {
+    "metrics": [
+      {
+        "name": "auc",
+        "value": 0.88,
+        "partition": "cv"
+      }
+    ],
+    "roc": {
+      "fpr": [
+        0,
+        0.2,
+        1
+      ],
+      "tpr": [
+        0,
+        0.8,
+        1
+      ],
+      "auc": 0.88
+    }
+  }
+}

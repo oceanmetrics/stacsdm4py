@@ -1,0 +1,113 @@
+{
+  "$schema": "https://oceanmetrics.io/stac-sdm/v1.1.0/diagnostics.json",
+  "response_curves": [
+    {
+      "predictor": "depth",
+      "unit": "m",
+      "type": "partial",
+      "x": [
+        20,
+        100,
+        300
+      ],
+      "y": [
+        0.1,
+        0.6,
+        0.2
+      ],
+      "lower": [
+        0.05,
+        0.5,
+        0.1
+      ],
+      "upper": [
+        0.2,
+        0.7,
+        0.3
+      ],
+      "density": [
+        0.2,
+        0.5,
+        0.3
+      ]
+    },
+    {
+      "predictor": "substrate",
+      "type": "marginal",
+      "x": [
+        "mud",
+        "sand",
+        "rock"
+      ],
+      "y": [
+        0.2,
+        0.5,
+        null
+      ]
+    }
+  ],
+  "variable_importance": [
+    {
+      "predictor": "depth",
+      "value": 0.41,
+      "metric": "permutation",
+      "sd": 0.03
+    }
+  ],
+  "evaluation": {
+    "metrics": [
+      {
+        "name": "auc",
+        "value": 0.88,
+        "partition": "cv"
+      }
+    ],
+    "roc": {
+      "fpr": [
+        0,
+        0.2,
+        1
+      ],
+      "tpr": [
+        0,
+        0.8,
+        1
+      ],
+      "auc": 0.88,
+      "thresholds": [
+        null,
+        0.4,
+        0
+      ]
+    },
+    "precision_recall": {
+      "recall": [
+        0,
+        0.8,
+        1
+      ],
+      "precision": [
+        1,
+        0.7,
+        0.4
+      ]
+    },
+    "calibration": {
+      "predicted": [
+        0.1,
+        0.5,
+        0.9
+      ],
+      "observed": [
+        0.12,
+        0.46,
+        0.85
+      ],
+      "n": [
+        300,
+        120,
+        40
+      ]
+    }
+  }
+}

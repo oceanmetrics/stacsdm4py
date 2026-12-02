@@ -1,0 +1,130 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/table/v1.2.0/schema.json",
+    "https://stac-extensions.github.io/web-map-links/v1.2.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.1.0/schema.json",
+    "https://stac-extensions.github.io/version/v1.2.0/schema.json",
+    "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+  ],
+  "type": "Feature",
+  "id": "example-range-Fratercula_arctica",
+  "bbox": [
+    -82,
+    24,
+    40,
+    80
+  ],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          -82,
+          24
+        ],
+        [
+          40,
+          24
+        ],
+        [
+          40,
+          80
+        ],
+        [
+          -82,
+          80
+        ],
+        [
+          -82,
+          24
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "datetime": "2024-06-01T00:00:00Z",
+    "title": "Expert range of Fratercula arctica (Atlantic puffin)",
+    "description": "Illustrative custom-polygon surface: range polygons as GeoParquet for analysis, with a PMTiles rendition for display advertised by a web-map-links pmtiles link. This copy was harvested from another catalog; the canonical link points at the original. All hrefs are placeholders.",
+    "version": "2",
+    "deprecated": false,
+    "sdm:response_type": "range",
+    "sdm:value_unit": "unitless",
+    "sdm:value_range": [
+      0,
+      1
+    ],
+    "sdm:method": "expert_range_polygon",
+    "sdm:source_authority": "Example Range Authority",
+    "sdm:temporal_interval": "seasonal",
+    "sdm:climatological": true,
+    "sdm:taxon": {
+      "scientific_name": "Fratercula arctica",
+      "common_name": "Atlantic puffin",
+      "group": "bird",
+      "authorities": {
+        "worms": 137135,
+        "gbif": 2481354
+      },
+      "redlist_code": "VU"
+    }
+  },
+  "links": [
+    {
+      "rel": "self",
+      "href": "https://example.org/stac/ranges/example-range-Fratercula_arctica.json"
+    },
+    {
+      "rel": "canonical",
+      "href": "https://example.org/origin/stac/ranges/Fratercula_arctica.json",
+      "type": "application/geo+json",
+      "title": "The Item in the catalog of its producer"
+    },
+    {
+      "rel": "via",
+      "href": "https://example.org/origin/downloads/Fratercula_arctica.gpkg",
+      "title": "File this Item was built from"
+    },
+    {
+      "rel": "pmtiles",
+      "href": "https://example.org/sdm/ranges/Fratercula_arctica.pmtiles",
+      "type": "application/vnd.pmtiles",
+      "title": "Range polygons as vector tiles, for display",
+      "pmtiles:layers": [
+        "range"
+      ]
+    }
+  ],
+  "assets": {
+    "data": {
+      "href": "https://example.org/sdm/ranges/Fratercula_arctica.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "data"
+      ],
+      "title": "Range polygons by season (GeoParquet, full resolution)",
+      "proj:epsg": 4326,
+      "file:checksum": "12207d1a54127b222502f5b79b5fb0803061152a44f92b37e23c6527baf665d4da9a",
+      "file:size": 1843200,
+      "table:primary_geometry": "geometry",
+      "table:columns": [
+        {
+          "name": "season",
+          "type": "string",
+          "description": "season of the range: winter, spring, summer or fall"
+        },
+        {
+          "name": "value",
+          "type": "int32",
+          "description": "1 inside the range"
+        },
+        {
+          "name": "geometry",
+          "type": "binary",
+          "description": "polygon geometry (WKB, EPSG:4326)"
+        }
+      ]
+    }
+  }
+}

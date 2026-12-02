@@ -1,0 +1,85 @@
+section,subsection,element,element_id,optional,match,sdm,stac,rmms,note
+Overview,Authorship,Study title,o_authorship_1,false,direct,,title,authorship: rmmName,
+Overview,Authorship,Author names,o_authorship_2,false,partial,sdm:source_authority,providers; sci:citation,authorship: names,"authority and citation, not a structured author list"
+Overview,Authorship,Contact,o_authorship_3,false,partial,,providers[].url; contacts (contacts extension),authorship: contact,
+Overview,Authorship,Study link,o_authorship_4,false,direct,,sci:doi; link rel=cite-as,,
+Overview,Model objective,Model objective,o_objective_1,false,none,,description,,free text only
+Overview,Model objective,Target output,o_objective_2,false,direct,sdm:response_type,,"studyObjective: rangeType,invasion,transfer,populationType",what the per-cell value represents
+Overview,Focal Taxon,Focal Taxon,o_taxon_1,false,direct,sdm:taxon; sdm:taxa,,,
+Overview,Location,Location,o_location_1,false,direct,,bbox; geometry; Collection extent.spatial,,
+Overview,Scale of Analysis,Spatial extent,o_scale_1,false,direct,,bbox; geometry; Collection extent.spatial,,
+Overview,Scale of Analysis,Spatial resolution,o_scale_2,true,direct,sdm:spatial_key.resolution,proj:transform; raster:bands[].spatial_resolution; gsd,,"by representation: raster grid, or keyed cells"
+Overview,Scale of Analysis,Temporal extent,o_scale_3,false,direct,sdm:env_datetime,start_datetime; end_datetime; Collection extent.temporal,"data$occurrence: yearMin,yearMax",observation window in core; environmental vintage in sdm:env_datetime
+Overview,Scale of Analysis,Temporal resolution,o_scale_4,true,direct,sdm:temporal_interval; sdm:climatological,cube:dimensions (temporal step),,
+Overview,Scale of Analysis,Boundary,o_scale_5,false,none,,,,
+Overview,Biodiversity data,Observation type,o_bio_1,false,partial,,assets with role observations or effort,,"the data themselves, not a typed description"
+Overview,Biodiversity data,Response data type,o_bio_2,false,none,,,data$occurrence: dataType,
+Overview,Predictors,Predictor types,o_predictors_1,false,partial,"sdm:predictors[].name, .title",,,"names and titles, not a typology"
+Overview,Hypotheses,Hypotheses,o_concept_1,false,none,,,studyObjective: hypotheses,
+Overview,Assumptions,Model assumptions,o_assumptions_1,false,none,,,,
+Overview,Algorithms,Modelling techniques,o_algorithms_1,false,direct,sdm:method,,,
+Overview,Algorithms,Model complexity,o_algorithms_2,false,partial,sdm:method_detail,,,free text
+Overview,Algorithms,Model averaging,o_algorithms_3,false,partial,sdm:method_detail,,,free text
+Overview,Workflow,Model workflow,o_workflow_1,false,partial,,processing:lineage,,free text
+Overview,Software,Software,o_software_1,false,direct,,processing:software,"code$software: platform,packages",
+Overview,Software,Code availability,o_software_2,false,direct,,asset with role code,"code: demoCodeLink,vignetteCodeLink,fullCodeLink",
+Overview,Software,Data availability,o_software_3,false,direct,,"assets with role data, observations, predictor; license","code: demoDataLink,vignetteDataLink,fullDataLink",
+Data,Biodiversity data,Taxon names,d_bio_1,false,direct,sdm:taxon.scientific_name; sdm:taxa[].scientific_name,,data$occurrence: taxon,
+Data,Biodiversity data,Taxonomic reference system,d_bio_2,false,partial,sdm:taxon.authorities,,"dataPrep$biological$taxonomicHarmonization: rule, notes","the keys name the authorities (worms, gbif, itis, iucn, botw)"
+Data,Biodiversity data,Ecological level,d_bio_3,false,partial,sdm:taxon or sdm:taxa with sdm:aggregation.level,,,"one taxon, or a set of taxa and its level"
+Data,Biodiversity data,Data sources,d_bio_4,false,partial,sdm:derived_from,asset with role observations; link rel=via,data$occurrence: sources,
+Data,Biodiversity data,Sampling design,d_bio_5,false,partial,,asset with role effort,,"the survey effort itself, not a description of the design"
+Data,Biodiversity data,Sample size,d_bio_6,false,partial,,table:row_count on the observations asset,data$occurrence: presenceSampleSize,
+Data,Biodiversity data,Clipping,d_bio_7,true,none,,,,
+Data,Biodiversity data,Scaling,d_bio_8,true,none,,,"dataPrep$geographic$spatialThin: rule,notes",
+Data,Biodiversity data,Cleaning,d_bio_9,true,none,,,"dataPrep$biological$duplicateRemoval,dataPrep$biological$questionablePointRemoval,dataPrep$biological$cultivatedRemoval,dataPrep$biological$nonNativeRemoval,dataPrep$geographic$geographicalOutlierRemoval, dataPrep$geographic$centroidRemoval,dataPrep$geographic$pointInPolygon,dataPrep$geographic$altitudeRemoval: rule,notes",
+Data,Biodiversity data,Absence data,d_bio_10,false,none,,,data$occurrence: absenceSampleSize,
+Data,Biodiversity data,Background data,d_bio_11,false,none,,,"data$occurrence: backgroundSampleSizeSet,backgroundSampleSizeRule",
+Data,Biodiversity data,Errors and biases,d_bio_12,true,none,,,data$occurrence: spatialAccuracy,
+Data,Data partitioning,Training data,d_part_1,false,partial,sdm:evaluation.metrics[].partition,,,"names the partition a metric used, not how it was made"
+Data,Data partitioning,Validation data,d_part_2,false,partial,sdm:evaluation.metrics[].partition,,,"names the partition a metric used, not how it was made"
+Data,Data partitioning,Test data,d_part_3,true,partial,sdm:evaluation.metrics[].partition,,,"names the partition a metric used, not how it was made"
+Data,Predictor variables,Predictor variables,d_pred_1,false,direct,sdm:predictors[].name,,data$environment: variableNames,
+Data,Predictor variables,Data sources,d_pred_2,false,direct,"sdm:predictors[].href, .asset, .variable",asset with role predictor,data$environment: sources,
+Data,Predictor variables,Spatial extent,d_pred_3,false,partial,,bbox of the predictor's own Item (via sdm:predictors[].href),data$environment: extentSet,
+Data,Predictor variables,Spatial resolution,d_pred_4,false,partial,,"proj:transform, raster:bands[].spatial_resolution of the predictor's Item or asset",data$environment: resolution,
+Data,Predictor variables,Coordinate reference system,d_pred_5,false,partial,,proj:code of the predictor's Item or asset,,
+Data,Predictor variables,Temporal extent,d_pred_6,false,direct,sdm:env_datetime,,"data$environment: yearMin,yearMax",
+Data,Predictor variables,Temporal resolution,d_pred_7,true,partial,sdm:predictors[].temporal,,,"static, climatology or dynamic; not a step length"
+Data,Predictor variables,Data processing,d_pred_8,true,partial,sdm:predictors[].description,,,free text
+Data,Predictor variables,Errors and biases,d_pred_9,true,none,,,"dataPrep$environmental$environmentalOutlierRemoval: rule,notes",
+Data,Predictor variables,Dimension reduction,d_pred_10,true,none,,,,
+Data,Transfer data,Data sources,d_proj_1,false,partial,sdm:predictors[].href,"cmip6:*, forecast:* fields",data$transfer$environment1: sources,
+Data,Transfer data,Spatial extent,d_proj_2,false,direct,,bbox; geometry,"data$transfer$environment1: extentSet,extentSet",extent of the predicted surface
+Data,Transfer data,Spatial resolution,d_proj_3,false,direct,,proj:transform; raster:bands[].spatial_resolution,data$transfer$environment1: resolution,resolution of the predicted surface
+Data,Transfer data,Temporal extent,d_proj_4,false,direct,sdm:env_datetime,,"data$transfer$environment1: yearMin,yearMax",vintage of the layers used for prediction
+Data,Transfer data,Temporal resolution,d_proj_5,true,partial,sdm:temporal_interval,,,
+Data,Transfer data,Models and scenarios,d_proj_6,false,direct,,cmip6:* fields; forecast:* fields; cube:dimensions,,"delegated to the cmip6, forecast and datacube extensions"
+Data,Transfer data,Data processing,d_proj_7,true,none,,,,
+Data,Transfer data,Quantification of Novelty,d_proj_8,false,none,,asset with role diagnostic,,a novelty surface (e.g. MESS) can be attached; no dedicated field
+Model,Variable pre-selection,Variable pre-selection,m_preselect_1,true,none,,,,
+Model,Multicollinearity,Multicollinearity,m_multicol_1,false,none,,,,
+Model,Model settings,Model settings (fitting),m_settings_1,false,partial,sdm:method_detail,asset with role model,,"free text, or the serialised model"
+Model,Model settings,Model settings (extrapolation),m_settings_2,false,partial,sdm:method_detail,,prediction$transfer$environment1: extrapolation,free text
+Model,Model estimates,Coefficients,m_estim_1,false,partial,,asset with role model,,inside the serialised model
+Model,Model estimates,Parameter uncertainty,m_estim_2,true,none,,,"model$resampling: resamplingRule,notes",
+Model,Model estimates,Variable importance,m_estim_3,true,direct,sdm:predictors[].importance; sdm:diagnostic variable_importance,asset with role diagnostic,,also variable_importance in the diagnostics bundle
+Model,Model selection - model averaging - ensembles,Model selection,m_selection_1,true,partial,sdm:method_detail,,model: selectionRules,free text
+Model,Model selection - model averaging - ensembles,Model averaging,m_selection_2,true,partial,sdm:method_detail,,,free text
+Model,Model selection - model averaging - ensembles,Model ensembles,m_selection_3,true,partial,sdm:method_detail; sdm:derived_from,,"model$ensemble: weighting, ensembleRule",
+Model,Analysis and Correction of non-independence,Spatial autocorrelation,m_depend_1,false,partial,"sdm:diagnostic spatial_cv, residuals",asset with role diagnostic,,as a figure
+Model,Analysis and Correction of non-independence,Temporal autocorrelation,m_depend_2,true,none,,,,
+Model,Analysis and Correction of non-independence,Nested data,m_depend_3,true,none,,,,
+Model,Threshold selection,Threshold selection,m_threshold_1,false,partial,sdm:evaluation.metrics[].threshold,,"prediction$binary: thresholdSet,thresholdRule","the threshold value, not the selection rule"
+Assessment,Performance statistics,Performance on training data,a_perform_1,false,direct,sdm:evaluation.metrics[] with partition train,,assessment$trainingDataStats: metric,
+Assessment,Performance statistics,Performance on validation data,a_perform_2,false,direct,sdm:evaluation.metrics[] with partition validation or cv,,assessment$testingDataStats: metric,
+Assessment,Performance statistics,Performance on test data,a_perform_3,false,direct,sdm:evaluation.metrics[] with partition test,,assessment$evaluationDataStats: metric,
+Assessment,Plausibility check,Response shapes,a_plausibility_1,false,direct,sdm:diagnostic response_curve with sdm:predictor,asset with role diagnostic,,also response_curves in the diagnostics bundle
+Assessment,Plausibility check,Expert judgement,a_plausibility_2,false,partial,sdm:evaluation.notes,,assessment: expertJudgemnet,free text
+Prediction,Prediction output,Prediction unit,p_output_1,false,direct,sdm:value_unit; sdm:value_range,raster:bands[].unit,prediction$continuous: units,
+Prediction,Prediction output,Post-processing,p_output_2,true,partial,sdm:method_detail,processing:lineage,,free text
+Prediction,Uncertainty quantification,Algorithmic uncertainty,p_uncertainty_1,true,partial,sdm:uncertainty_type; sdm:of,asset with role uncertainty,prediction$uncertainty: algorithmic,the uncertainty surface; its source is free text in the asset description
+Prediction,Uncertainty quantification,Input data uncertainty,p_uncertainty_2,true,partial,sdm:uncertainty_type; sdm:of,asset with role uncertainty,prediction$uncertainty: inputData,the uncertainty surface; its source is free text in the asset description
+Prediction,Uncertainty quantification,Parameter uncertainty,p_uncertainty_3,true,partial,sdm:uncertainty_type; sdm:of,asset with role uncertainty,,the uncertainty surface; its source is free text in the asset description
+Prediction,Uncertainty quantification,Scenario uncertainty,p_uncertainty_4,false,partial,,cmip6:* fields; cube:dimensions,prediction$uncertainty: scenario,one Item or cube step per scenario
+Prediction,Uncertainty quantification,Novel environments,p_uncertainty_5,false,none,,asset with role diagnostic,,a novelty surface (e.g. MESS) can be attached; no dedicated field

@@ -1,0 +1,138 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json",
+    "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+  ],
+  "type": "Feature",
+  "id": "example-richness-shark-summer",
+  "bbox": [
+    -98,
+    18,
+    -60,
+    45
+  ],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          -98,
+          18
+        ],
+        [
+          -60,
+          18
+        ],
+        [
+          -60,
+          45
+        ],
+        [
+          -98,
+          45
+        ],
+        [
+          -98,
+          18
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "datetime": null,
+    "start_datetime": "2000-01-01T00:00:00Z",
+    "end_datetime": "2020-12-31T23:59:59Z",
+    "title": "Shark species richness, summer",
+    "description": "Illustrative multi-taxon surface: the expected number of shark species per cell in a representative summer, formed by summing the per-species probability of occurrence. All hrefs are placeholders.",
+    "sdm:response_type": "richness",
+    "sdm:value_unit": "species",
+    "sdm:value_range": [
+      0,
+      3
+    ],
+    "sdm:method": "derived_merge",
+    "sdm:method_detail": "Sum over species of the seasonal probability of occurrence from per-species occupancy models.",
+    "sdm:source_authority": "Example Marine Institute",
+    "sdm:temporal_interval": "seasonal",
+    "sdm:climatological": true,
+    "sdm:season": "summer",
+    "sdm:derived_from": [
+      "example-occupancy-Alopias_vulpinus",
+      "example-occupancy-Isurus_oxyrinchus",
+      "example-occupancy-Prionace_glauca"
+    ],
+    "sdm:aggregation": {
+      "method": "sum",
+      "of": "probability",
+      "level": "group",
+      "group": "shark",
+      "n_taxa": 3
+    },
+    "sdm:taxa": [
+      {
+        "scientific_name": "Alopias vulpinus",
+        "common_name": "Common thresher shark",
+        "group": "shark",
+        "authorities": {
+          "worms": 105836
+        },
+        "redlist_code": "VU"
+      },
+      {
+        "scientific_name": "Isurus oxyrinchus",
+        "common_name": "Shortfin mako",
+        "group": "shark",
+        "redlist_code": "EN"
+      },
+      {
+        "scientific_name": "Prionace glauca",
+        "common_name": "Blue shark",
+        "group": "shark",
+        "redlist_code": "NT"
+      }
+    ]
+  },
+  "links": [
+    {
+      "rel": "self",
+      "href": "https://example.org/stac/richness/example-richness-shark-summer.json"
+    }
+  ],
+  "assets": {
+    "data": {
+      "href": "https://example.org/sdm/richness/shark_summer.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "data"
+      ],
+      "title": "Expected number of shark species",
+      "raster:bands": [
+        {
+          "data_type": "float32",
+          "unit": "species",
+          "nodata": "nan",
+          "spatial_resolution": 10000
+        }
+      ]
+    },
+    "uncertainty": {
+      "href": "https://example.org/sdm/richness/shark_summer_sd.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "uncertainty"
+      ],
+      "title": "Standard deviation of the expected number of shark species",
+      "sdm:uncertainty_type": "sd",
+      "sdm:of": "data",
+      "raster:bands": [
+        {
+          "data_type": "float32",
+          "unit": "species",
+          "nodata": "nan",
+          "spatial_resolution": 10000
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "$schema": "https://oceanmetrics.io/stac-sdm/v1.1.0/diagnostics.json",
+  "title": "Diagnostics of the illustrative Atlantic cod model, 2019",
+  "description": "The bundle behind the 'diagnostics' asset of examples/item-gam-diagnostics.json. Values are illustrative.",
+  "response_curves": [
+    {
+      "predictor": "depth",
+      "unit": "m",
+      "type": "partial",
+      "x": [20, 60, 100, 140, 180, 220, 260, 300],
+      "y": [0.08, 0.31, 0.58, 0.66, 0.52, 0.33, 0.18, 0.09],
+      "lower": [0.03, 0.22, 0.49, 0.57, 0.42, 0.22, 0.08, 0.02],
+      "upper": [0.16, 0.41, 0.67, 0.74, 0.62, 0.45, 0.33, 0.27],
+      "density": [0.06, 0.19, 0.27, 0.22, 0.13, 0.08, 0.04, 0.01]
+    },
+    {
+      "predictor": "bottom_temperature",
+      "unit": "degC",
+      "type": "partial",
+      "x": [2, 4, 6, 8, 10, 12, 14],
+      "y": [0.44, 0.62, 0.59, 0.41, 0.22, 0.1, 0.04],
+      "lower": [0.3, 0.53, 0.51, 0.33, 0.15, 0.05, 0.01],
+      "upper": [0.59, 0.7, 0.67, 0.5, 0.31, 0.19, 0.13],
+      "density": [0.05, 0.2, 0.31, 0.24, 0.12, 0.06, 0.02]
+    },
+    {
+      "predictor": "salinity",
+      "unit": "psu",
+      "type": "partial",
+      "x": [31, 32, 33, 34, 35],
+      "y": [0.21, 0.35, 0.47, 0.4, 0.26],
+      "density": [0.08, 0.27, 0.38, 0.21, 0.06]
+    }
+  ],
+  "variable_importance": [
+    {
+      "predictor": "depth",
+      "value": 0.41,
+      "sd": 0.03,
+      "metric": "permutation"
+    },
+    {
+      "predictor": "bottom_temperature",
+      "value": 0.37,
+      "sd": 0.04,
+      "metric": "permutation"
+    },
+    {
+      "predictor": "salinity",
+      "value": 0.22,
+      "sd": 0.03,
+      "metric": "permutation"
+    }
+  ],
+  "evaluation": {
+    "metrics": [
+      {
+        "name": "auc",
+        "value": 0.88,
+        "partition": "cv"
+      },
+      {
+        "name": "tss",
+        "value": 0.61,
+        "partition": "cv",
+        "threshold": 0.35
+      }
+    ],
+    "roc": {
+      "fpr": [0, 0.02, 0.07, 0.15, 0.27, 0.45, 0.7, 1],
+      "tpr": [0, 0.31, 0.58, 0.76, 0.88, 0.95, 0.99, 1],
+      "thresholds": [null, 0.8, 0.6, 0.45, 0.35, 0.2, 0.1, 0],
+      "auc": 0.88,
+      "partition": "cv"
+    },
+    "precision_recall": {
+      "recall": [0, 0.31, 0.58, 0.76, 0.88, 0.95, 1],
+      "precision": [1, 0.91, 0.84, 0.77, 0.68, 0.57, 0.38],
+      "partition": "cv"
+    },
+    "calibration": {
+      "predicted": [0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75],
+      "observed": [0.04, 0.17, 0.22, 0.38, 0.47, 0.51, 0.69, 0.73],
+      "n": [412, 198, 131, 96, 74, 61, 43, 22],
+      "partition": "cv"
+    }
+  }
+}
