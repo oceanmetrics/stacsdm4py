@@ -67,7 +67,10 @@ class RangeHandler(http.server.SimpleHTTPRequestHandler):
     self.end_headers()
     with open(path, "rb") as f:
       f.seek(start)
-      self.wfile.write(f.read(end - start + 1))
+      try:
+        self.wfile.write(f.read(end - start + 1))
+      except (BrokenPipeError, ConnectionResetError):   # a client that asked for a range and got the whole file
+        pass
 
 
 @pytest.fixture

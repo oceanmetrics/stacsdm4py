@@ -25,7 +25,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Sequence
 
-from ._util import COG_T, need, sig
+from ._util import COG_T, is_url, need, sig
 
 MERCATOR_LAT = 85.0511287798
 WEB_MERCATOR = "EPSG:3857"
@@ -39,6 +39,11 @@ INSTALL_HINTS = {
   "gdalwarp": "GDAL >= 3.1 command line tools (brew install gdal; apt install gdal-bin)",
   "gdal_translate": "GDAL >= 3.1 command line tools (brew install gdal; apt install gdal-bin)",
 }
+
+
+# GDAL options for reading one file over HTTP: no directory listing or sidecar probing, and no waiting forever
+REMOTE_CONFIG = {"GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR", "GDAL_HTTP_TIMEOUT": "30", "GDAL_HTTP_MAX_RETRY": "1",
+                 "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tif,.tiff,.TIF,.TIFF"}
 
 
 class ToolMissing(RuntimeError):
@@ -83,7 +88,8 @@ def cog_report(path_or_url: str | Path, strict: bool = False) -> tuple[bool, lis
   """(valid, errors, warnings) of `rio_cogeo.cog_validate`; a file that cannot be read as a raster is not valid."""
   cogeo = need("rio_cogeo.cogeo", "convert", "is_cog")
   try:
-    ok, errors, warnings = cogeo.cog_validate(str(path_or_url), strict=strict, quiet=True)
+    ok, errors, warnings = cogeo.cog_validate(str(path_or_url), strict=strict, quiet=True,
+                                              config=REMOTE_CONFIG if is_url(path_or_url) else None)
   except Exception as e:
     return False, [f"not readable as a raster ({type(e).__name__}: {str(e)[:200]})"], []
   return bool(ok), list(errors), list(warnings)

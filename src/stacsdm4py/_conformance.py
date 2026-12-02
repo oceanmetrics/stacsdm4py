@@ -152,7 +152,8 @@ def _layout(key: str, a: dict, mtype: Any, href: str, src: _Source, res, err, no
       return
     from rio_cogeo.cogeo import cog_validate
     try:
-      ok, errors, warnings = cog_validate(href, quiet=True)
+      from .convert import REMOTE_CONFIG
+      ok, errors, warnings = cog_validate(href, quiet=True, config=REMOTE_CONFIG if src.remote else None)
     except Exception as e:
       err(key, f"not readable as a GeoTIFF ({type(e).__name__}: {str(e)[:120]})", "asset-cog")
       return

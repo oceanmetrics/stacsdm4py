@@ -23,7 +23,8 @@ PARQUET = b"PAR1" + b"\0" * 492 + b"PAR1"  # 500 bytes
 
 def make_item(id, assets):
   return {"type": "Feature", "stac_version": "1.1.0", "stac_extensions": [_spec.SDM_1_1_0], "id": id,
-          "bbox": [-10, 40, 0, 50], "geometry": None, "links": [], "assets": assets,
+          "bbox": [-10, 40, 0, 50], "links": [], "assets": assets,
+          "geometry": {"type": "Polygon", "coordinates": [[[-10, 40], [0, 40], [0, 50], [-10, 50], [-10, 40]]]},
           "properties": {"datetime": "2019-01-01T00:00:00Z",
                          **s.describe("probability", "gam", "Example Marine Institute", taxon="Gadus morhua")}}
 

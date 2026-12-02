@@ -140,7 +140,7 @@ def test_an_item_from_a_keyed_table_declares_the_spatial_key_and_needs_a_bbox(tm
 def two_items():
   mk = lambda id, bbox, start, end, **kw: {
     "type": "Feature", "stac_version": "1.1.0", "stac_extensions": [_spec.SDM_1_1_0], "id": id, "bbox": bbox,
-    "geometry": None, "links": [], "assets": {"data": {"href": f"./{id}.tif", "roles": ["data"]}},
+    "geometry": assemble.bbox_polygon(bbox), "links": [], "assets": {"data": {"href": f"./{id}.tif", "roles": ["data"]}},
     "properties": {"datetime": None, "start_datetime": start, "end_datetime": end,
                    **s.describe("probability", kw.pop("method", "gam"), "Example Marine Institute", **kw)}}
   return [mk("a", [-10, 40, 0, 50], "2000-01-01T00:00:00Z", "2009-12-31T00:00:00Z", temporal_interval="seasonal",
@@ -295,3 +295,18 @@ def test_the_item_index_refuses_a_collection_without_items_and_duplicate_ids(tmp
     s.write_item_index(tmp_path)
   with pytest.raises(ValueError, match="engine 'fast'"):
     example_collection(tmp_path / "e") and s.write_item_index(tmp_path / "e", engine="fast")
+
+
+def test_items_with_a_null_geometry_are_indexed_and_read_back(tmp_path):
+  """regression: stac-geoparquet cannot write a null geometry, which STAC allows (a keyed table with no footprint)."""
+  a, b = two_items()
+  b["geometry"] = None
+  del b["bbox"]   # STAC: an Item with a null geometry has no bbox
+  s.write_collection(s.collection("c", "d", [a], license="CC-BY-4.0"), [a, b], tmp_path, index=False)
+  out = s.write_item_index(tmp_path)
+  assert out["engine"] == "pyarrow" and out["items"] == 2
+  back = {it["id"]: it for it in s.read_item_index(out["path"])}
+  orig = {p.stem: json.loads(p.read_text()) for p in (tmp_path / "items").glob("*.json")}
+  assert back == orig and back["b"]["geometry"] is None and "bbox" not in back["b"]
+  with pytest.raises(Exception):
+    s.write_item_index(tmp_path, engine="stac-geoparquet")

@@ -533,7 +533,7 @@ def advise(doc: dict) -> list[Issue]:
 # ---- one document ----
 
 def _load(obj: Any, client=None) -> tuple[Any, str | None]:
-  """(the JSON value, the href it came from) of a dict, a pystac object, a path or a URL."""
+  """(the JSON value, the href it came from) of a dict, a pystac object, JSON text, a path or a URL."""
   if isinstance(obj, (dict, list)):
     return obj, None
   if hasattr(obj, "to_dict") and hasattr(obj, "STAC_OBJECT_TYPE"):
@@ -552,6 +552,9 @@ def _load(obj: Any, client=None) -> tuple[Any, str | None]:
     finally:
       if client is None:
         c.close()
+  if isinstance(obj, (str, bytes)) and str(obj if isinstance(obj, str) else obj[:1].decode("latin-1")).lstrip()[:1] \
+      in ("{", "["):
+    return json.loads(obj), None   # the JSON text itself
   path = Path(file_url_to_path(str(obj)))
   return read_json(path), str(path)
 
@@ -658,22 +661,27 @@ def validate(obj: Any, level: str = "valid", *, schema: str | None = None, core:
 
 # ---- a tree of documents ----
 
-def walk(root: str | Path) -> Iterable[tuple[Path, dict]]:
-  """every STAC document reachable from a root catalog on disk through `child` and `item` links, root first."""
+def walk(root: str | Path, broken: list | None = None) -> Iterable[tuple[Path, dict]]:
+  """every STAC document reachable from a root catalog on disk through `child` and `item` links, root first. A link
+  to a file that is not there is appended to `broken` as (the linking document, the index of the link, the href)."""
   root = Path(root)
   root = root / "catalog.json" if root.is_dir() else root
-  seen, queue = set(), [root.resolve()]
+  seen, queue = set(), [(root.resolve(), None)]
   while queue:
-    p = queue.pop(0)
-    if p in seen or not p.is_file():
+    p, origin = queue.pop(0)
+    if p in seen:
+      continue
+    if not p.is_file():
+      if broken is not None and origin is not None:
+        broken.append(origin)
       continue
     seen.add(p)
     doc = read_json(p)
     yield p, doc
-    for l in doc.get("links") or [] if isinstance(doc, dict) else []:
+    for i, l in enumerate(doc.get("links") or [] if isinstance(doc, dict) else []):
       if isinstance(l, dict) and l.get("rel") in ("child", "item") and isinstance(l.get("href"), str) \
           and not has_scheme(l["href"]):
-        queue.append((p.parent / l["href"]).resolve())
+        queue.append(((p.parent / l["href"]).resolve(), (p, i, l["href"])))
 
 
 def validate_tree(root: str | Path, level: str = "valid", *, core: bool = True, network: bool = False,
@@ -690,12 +698,17 @@ def validate_tree(root: str | Path, level: str = "valid", *, core: bool = True, 
     raise ValueError(f"engine {engine!r}: use auto, rashid or native")
   use_rashid = level == "conformant" and (engine == "rashid" or (engine == "auto" and have("rashid_core")))
   res = ValidationResult(level=level, kind="tree", documents=0)
-  for p, doc in walk(top):
-    rel = str(p.relative_to(top.resolve())) if p.is_relative_to(top.resolve()) else str(p)
+  broken: list = []
+  relative = lambda p: str(p.relative_to(top.resolve())) if p.is_relative_to(top.resolve()) else str(p)
+  for p, doc in walk(top, broken):
+    rel = relative(p)
     one = validate(doc, "valid" if use_rashid else level, core=core, network=network, advice=advice,
                    base_href=str(p), client=client, max_checksum_bytes=max_checksum_bytes)
     res._extend(one, rel)
     res.documents += 1
+  for p, i, href in broken:
+    res.errors.append(Issue(pointer("links", i, "href"), f"links to {href}, and there is no such file",
+                            rule="broken-link", stage="core", path=relative(p)))
   if use_rashid:
     from . import _conformance
     _conformance.run_rashid(top, res)

@@ -638,7 +638,9 @@ def write_item_index(collection_dir: str | Path, *, engine: str = "auto", regist
       table = pa.Table.from_batches(list(sa.parse_stac_items_to_arrow(items)))
       sa.to_parquet(table, tmp, collections={coll["id"]: {k: v for k, v in coll.items() if k != "links"}})
       used = "stac-geoparquet"
-    except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError):
+    except Exception:
+      # stac-geoparquet cannot write every valid set of Items (a null geometry, properties whose types still differ):
+      # the pyarrow writer below can, in the same columns
       if engine == "stac-geoparquet":
         raise
   if used == "pyarrow":
@@ -693,9 +695,14 @@ def read_item_index(path: str | Path) -> list[dict]:
   table = pq.read_table(path)
   meta = table.schema.metadata or {}
   json_cols = json.loads(meta.get(b"stacsdm4py:json_columns", b"[]"))
+  items = None
   if not json_cols and have("stac_geoparquet"):
     import stac_geoparquet.arrow as sa
-    items = [denull(it) for it in sa.stac_table_to_items(table)]
+    try:
+      items = [denull(it) for it in sa.stac_table_to_items(table)]
+    except Exception:   # e.g. a null geometry, which it cannot read: the rows are read with pyarrow below
+      items = None
+  if items is not None:
     for it in items:   # timestamps come back with six fractional digits: written as RFC 3339 without needless zeros
       for k in TIME_COLUMNS:
         v = it["properties"].get(k)
