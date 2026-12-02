@@ -728,8 +728,14 @@ def validate_tree(root: str | Path, level: str = "valid", *, core: bool = True, 
     raise FileNotFoundError(f"no catalog.json in {top}")
   if engine not in ("auto", "rashid", "native"):
     raise ValueError(f"engine {engine!r}: use auto, rashid or native")
-  use_rashid = level == "conformant" and (engine == "rashid" or (engine == "auto" and have("rashid_core")))
   res = ValidationResult(level=level, kind="tree", documents=0)
+  use_rashid = level == "conformant" and (engine == "rashid" or (engine == "auto" and have("rashid_core")))
+  if use_rashid and engine == "auto":
+    from . import _conformance
+    old = _conformance.rashid_too_old()
+    if old:   # an older rashid is importable: said, and the native checks are run instead
+      res.skipped.append(f"rashid: {old}; the native asset checks were run instead")
+      use_rashid = False
   broken: list = []
   relative = lambda p: str(p.relative_to(top.resolve())) if p.is_relative_to(top.resolve()) else str(p)
   for p, doc in walk(top, broken):

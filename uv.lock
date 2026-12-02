@@ -1868,18 +1868,6 @@ wheels = [
 ]
 
 [[package]]
-name = "rashid"
-version = "0.5.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "rashid-core", extra = ["data"], marker = "python_full_version >= '3.11'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/ed/b3/d0ccce1a2ccf5554c47af2ad6c6f546269776ad9e08da3b5ebaf15a24e9a/rashid-0.5.1.tar.gz", hash = "sha256:f3fbd3a23a84dbcecfffce81768b2078c547ffe784d3d672d913c3c409f5325e", size = 4928, upload-time = "2026-11-26T17:35:12.609Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/65/11/c8cb95d2ba6cf01e92cc735c2eac2344c78e27748dada89ce47c99c5bdf8/rashid-0.5.1-py3-none-any.whl", hash = "sha256:e6daf8510856d25541134fd917feb5e873f2f2979ad101bde79eef3c52b40e2f", size = 5455, upload-time = "2026-11-26T17:35:11.09Z" },
-]
-
-[[package]]
 name = "rashid-core"
 version = "0.5.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2607,7 +2595,7 @@ publish = [
     { name = "obstore", marker = "python_full_version >= '3.11'" },
 ]
 rashid = [
-    { name = "rashid", marker = "python_full_version >= '3.11'" },
+    { name = "rashid-core", extra = ["data"], marker = "python_full_version >= '3.11'" },
 ]
 
 [package.dev-dependencies]
@@ -2626,7 +2614,7 @@ requires-dist = [
     { name = "pyarrow", marker = "extra == 'convert'", specifier = ">=17" },
     { name = "pyarrow", marker = "extra == 'harvest'", specifier = ">=17" },
     { name = "pystac", specifier = ">=1.12" },
-    { name = "rashid", marker = "python_full_version >= '3.11' and extra == 'rashid'", specifier = ">=0.5" },
+    { name = "rashid-core", extras = ["data"], marker = "python_full_version >= '3.11' and extra == 'rashid'", specifier = ">=0.5.1" },
     { name = "rasterio", marker = "extra == 'convert'", specifier = ">=1.4" },
     { name = "referencing", specifier = ">=0.30" },
     { name = "rio-cogeo", marker = "extra == 'convert'", specifier = ">=5" },

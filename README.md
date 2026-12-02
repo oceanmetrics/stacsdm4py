@@ -23,7 +23,7 @@ one is reported with the extra to install.
 | `convert` | rasterio, rio-cogeo, pyarrow, geopandas, shapely | `to_cog`, `polygons_to_geoparquet`, `keyed_table`, `item_from_*` |
 | `publish` | obstore | `publish` to `s3://`, `r2://`, `gs://` |
 | `harvest` | pyarrow | `harvest`, `write_item_index` |
-| `rashid` | rashid | level `conformant` judged by Portolan's validator |
+| `rashid` | rashid-core[data] >= 0.5.1 (Python >= 3.11) | level `conformant` judged by Portolan's validator |
 | `all` | convert, publish, harvest | |
 
 Two programs are used when present and named in the error when absent: GDAL's `gdalwarp` (the EPSG:3857 copy of a

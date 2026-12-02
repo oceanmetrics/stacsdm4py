@@ -8,7 +8,10 @@ First version. Tooling for the `stac-sdm` STAC extension, versions 1.0.0 and 1.1
   `keyed_table()`.
 - `item_from_raster()`, `item_from_table()`, `collection()`, `catalog()`, `write_collection()`, `write_catalog()`,
   `write_item_index()`, `read_item_index()`.
-- `validate()` at levels `valid` and `conformant`, with advice; `validate_tree()`, `validate_diagnostics()`.
+- `validate()` at levels `valid` and `conformant`, with advice; `validate_tree()`, `validate_diagnostics()`. The
+  schema is the one of the identifier a document names: an unreleased stac-sdm identifier, or `sdm:` fields with no
+  identifier, is an error at `/stac_extensions` and no other version's schema is applied. Level `conformant` uses
+  rashid-core >= 0.5.1 when installed (extra `rashid`), else the native checks.
 - `diagnostics_bundle()`, `add_diagnostic()`, `importance_to_predictors()`.
 - `odmap_read()`, `odmap_check()`, `odmap_draft()`, `odmap_write()`.
 - `publish()` to a folder, an object store, a STAC API or the hosted Ocean Metrics API; `me()`, `plans()`,

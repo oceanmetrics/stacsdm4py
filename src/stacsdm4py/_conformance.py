@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -226,23 +227,58 @@ def _checksum(key: str, a: dict, src: _Source, err, note, max_bytes: int, res) -
 
 # ---- rashid ----
 
+RASHID_MIN = (0, 5, 1)
+
+
+def rashid_version() -> str | None:
+  """the installed version of rashid-core, None when it is not installed."""
+  import importlib.metadata
+  try:
+    return importlib.metadata.version("rashid-core")
+  except importlib.metadata.PackageNotFoundError:
+    return None
+
+
+def rashid_too_old(version: str | None = None) -> str | None:
+  """a sentence saying the installed rashid-core is older than this package supports, None when it is recent enough
+  (or not installed)."""
+  version = rashid_version() if version is None else version
+  if version is None:
+    return None
+  nums = tuple(int(x) for x in re.findall(r"\d+", version)[:3])
+  if nums >= RASHID_MIN:
+    return None
+  need_ = ".".join(map(str, RASHID_MIN))
+  return (f"rashid-core {version} is installed, and stacsdm4py works with {need_} or later (its options and rule ids "
+          f"changed): pip install -U 'stacsdm4py[rashid]' (Python >= 3.11)")
+
+
 def run_rashid(root: str | Path, res, live: bool | None = None, disabled: frozenset[str] | None = None) -> None:
-  """validate the catalog at `root` (a folder, or the https URL it is published under) with Portolan's `rashid`,
-  data and hosting passes only, and append its findings to `res`: severity `error` as conformance errors, `warning`
-  and `info` as advice. The metadata rules of the Portolan profile, its structural and extension passes and its
-  documentation-style data rules (`validate.RASHID_DISABLED`) are off: this package judges STAC and stac-sdm itself."""
+  """validate the catalog at `root` (a folder, or the https URL it is published under) with Portolan's `rashid`
+  (rashid-core >= 0.5.1), data and hosting passes only, and append its findings to `res` by the tool's own
+  severity: `error` as conformance errors, `warning` and `info` as advice, each with its rule id, document, JSON
+  Pointer and fix hint. The metadata rules of the Portolan profile, its structural and extension passes and its
+  documentation-style data rules (`validate.RASHID_DISABLED`) are off: this package judges STAC and stac-sdm itself.
+
+  Raises:
+    MissingExtra: rashid-core is not installed.
+    RuntimeError: the installed rashid-core is older than 0.5.1.
+  """
   from ._util import need
   from .validate import RASHID_DISABLED, Issue
   rc = need("rashid_core", "rashid", "level 'conformant' with engine 'rashid'")
+  version = rashid_version() or "?"
+  old = rashid_too_old(version if version != "?" else None)
+  if old:
+    raise RuntimeError(old)
+  # rules=(): rashid documents an empty sequence as "skip the metadata rules" (None would select them)
   opts = rc.ValidationOptions(config=rc.RulesConfig(disabled=frozenset(disabled or RASHID_DISABLED)), rules=(),
                               structural=False, extensions=False, schema=False, data=True, live=live)
   report = rc.validate(str(root), options=opts)
   for f in report.findings:
-    d = f.to_dict()
-    issue = Issue(d.get("json_pointer", ""), d["message"], rule=d["rule_id"],
-                  stage="conformance" if d["severity"] == "error" else "advice", path=d.get("path") or None,
-                  fix_hint=d.get("fix_hint"), expected=d.get("expected"), actual=d.get("actual"))
-    (res.errors if d["severity"] == "error" else res.advice).append(issue)
-  import importlib.metadata
-  version = importlib.metadata.version("rashid-core")
+    severity = str(getattr(f.severity, "value", f.severity)).lower()
+    issue = Issue(f.json_pointer or "", f.message, rule=f.rule_id,
+                  stage="conformance" if severity == "error" else "advice", path=f.path or None,
+                  fix_hint=f.fix_hint or None, expected=f.expected, actual=f.actual)
+    (res.errors if severity == "error" else res.advice).append(issue)
   res.checks.append(f"assets: rashid-core {version} (data{' and live' if live or is_url(str(root)) else ''} passes)")

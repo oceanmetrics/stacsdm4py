@@ -444,46 +444,92 @@ def test_rashid_findings_keep_their_rule_id_pointer_and_fix_hint(tmp_path):
   assert not set(found) & RASHID_DISABLED
 
 
-def test_a_rashid_finding_maps_to_an_issue_with_its_fix_hint_and_warnings_become_advice(tmp_path, monkeypatch):
+def fake_rashid(monkeypatch, version, findings=()):
+  """a stand-in for rashid_core with the 0.5.1 surface this package uses; returns what `validate` was called with."""
+  import enum
   import types
 
   from stacsdm4py import _conformance, _util
 
-  class Finding:
-    def __init__(self, **d):
-      self.d = d
-
-    def to_dict(self):
-      return self.d
+  class Severity(enum.Enum):
+    ERROR, WARNING, INFO = "error", "warning", "info"
 
   seen = {}
 
-  def fake_validate(root, options):
+  def fake_validate(root, *, options=None):
     seen.update(root=root, options=options)
     return types.SimpleNamespace(findings=[
-      Finding(rule_id="PTL-DAT-004", severity="error", message="not a COG", path="cod/items/cod.json",
-              json_pointer="/assets/data/type", fix_hint="rewrite it with rio cogeo create", expected="COG",
-              actual="GTiff"),
-      Finding(rule_id="PTL-DAT-030", severity="warning", message="row groups are large", path="cod/collection.json",
-              json_pointer="/assets/items")])
+      types.SimpleNamespace(**{"object_id": None, "data": None, "fix_hint": None, "expected": None, "actual": None,
+                               **f, "severity": Severity(f["severity"])}) for f in findings])
 
   fake = types.SimpleNamespace(validate=fake_validate, RulesConfig=lambda disabled: ("rules", disabled),
                                ValidationOptions=lambda **kw: kw)
   monkeypatch.setattr(_util, "need", lambda module, extra, what: fake)
-  monkeypatch.setattr("importlib.metadata.version", lambda name: "9.9.9")
+  monkeypatch.setattr(_conformance, "rashid_version", lambda: version)
+  return seen
+
+
+def test_a_rashid_finding_maps_to_an_issue_by_the_tools_own_severity_with_its_fix_hint(tmp_path, monkeypatch):
+  from stacsdm4py import _conformance
+  seen = fake_rashid(monkeypatch, "9.9.9", [
+    dict(rule_id="PTL-DAT-004", severity="error", message="not a COG", path="cod/items/cod.json",
+         json_pointer="/assets/data/type", fix_hint="rewrite it with rio cogeo create", expected="COG", actual="GTiff"),
+    dict(rule_id="PTL-DAT-030", severity="warning", message="row groups are large", path="cod/collection.json",
+         json_pointer="/assets/items"),
+    dict(rule_id="PTL-DAT-031", severity="info", message="no page index", path="cod/collection.json",
+         json_pointer="/assets/items")])
   res = ValidationResult(level="conformant")
   _conformance.run_rashid(tmp_path, res)
-  e, a = res.errors[0], res.advice[0]
+  e = res.errors[0]
   assert (e.rule, e.pointer, e.path, e.stage) == ("PTL-DAT-004", "/assets/data/type", "cod/items/cod.json",
                                                   "conformance")
   assert (e.fix_hint, e.expected, e.actual) == ("rewrite it with rio cogeo create", "COG", "GTiff")
-  assert (a.rule, a.stage, a.path) == ("PTL-DAT-030", "advice", "cod/collection.json") and res.ok is False
+  assert len(res.errors) == 1 and res.ok is False
+  assert [(a.rule, a.stage, a.path) for a in res.advice] == [("PTL-DAT-030", "advice", "cod/collection.json"),
+                                                            ("PTL-DAT-031", "advice", "cod/collection.json")]
   assert res.checks == ["assets: rashid-core 9.9.9 (data passes)"]
   opts = seen["options"]
   # the data pass only: Portolan's structural, extension and schema passes and its metadata rules are off
   assert (opts["data"], opts["structural"], opts["extensions"], opts["schema"]) == (True, False, False, False)
+  assert opts["rules"] == ()   # rashid: an empty sequence skips its metadata rules (None would select them)
   from stacsdm4py.validate import RASHID_DISABLED
   assert opts["config"] == ("rules", frozenset(RASHID_DISABLED)) and seen["root"] == str(tmp_path)
+
+
+def test_the_options_this_package_passes_exist_in_the_installed_rashid():
+  """against the real library: the names used by run_rashid are fields of rashid-core's own dataclasses."""
+  rc = pytest.importorskip("rashid_core")
+  import dataclasses
+  import inspect
+
+  from stacsdm4py import _conformance
+  from stacsdm4py.validate import RASHID_DISABLED
+  assert _conformance.rashid_too_old() is None, _conformance.rashid_too_old()
+  opts = {f.name for f in dataclasses.fields(rc.ValidationOptions)}
+  assert {"config", "rules", "structural", "extensions", "schema", "data", "live"} <= opts
+  assert "an empty sequence skips them" in rc.ValidationOptions.__doc__   # what rules=() relies on
+  assert {f.name for f in dataclasses.fields(rc.RulesConfig)} >= {"disabled"}
+  assert {"rule_id", "severity", "message", "path", "json_pointer", "fix_hint", "expected", "actual"} <= {
+    f.name for f in dataclasses.fields(rc.Finding)}
+  assert list(inspect.signature(rc.validate).parameters) == ["catalog_path", "options"]
+  assert {s.value for s in rc.Severity} == {"error", "warning", "info"}
+  assert RASHID_DISABLED <= set(rc.CHECKS)   # every rule this package turns off is a rule rashid has
+
+
+def test_an_older_rashid_is_refused_with_a_clear_message_and_auto_falls_back_to_the_native_checks(tmp_path, monkeypatch):
+  from stacsdm4py import _conformance
+  assert _conformance.rashid_too_old("0.5.1") is None and _conformance.rashid_too_old("0.6.0") is None
+  assert _conformance.rashid_too_old("1.0") is None
+  msg = _conformance.rashid_too_old("0.1.8")
+  assert "rashid-core 0.1.8 is installed" in msg and "0.5.1 or later" in msg and "stacsdm4py[rashid]" in msg
+  root, _ = cog_tree(tmp_path)
+  seen = fake_rashid(monkeypatch, "0.1.8")
+  with pytest.raises(RuntimeError, match="rashid-core 0.1.8 is installed.*0.5.1 or later"):
+    validate(root, "conformant", engine="rashid")
+  res = validate(root, "conformant")   # engine="auto"
+  assert res.achieved == "conformant" and any(c.startswith("assets: native") for c in res.checks)
+  assert any(k.startswith("rashid: rashid-core 0.1.8 is installed") and "native asset checks" in k for k in res.skipped)
+  assert seen == {}   # the old library was never called
 
 
 def test_asking_for_rashid_without_it_names_the_extra(tmp_path, monkeypatch):

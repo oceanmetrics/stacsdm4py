@@ -33,7 +33,7 @@ publish = [
   "obstore>=0.6; python_version >= '3.11'",
 ]
 harvest = ["pyarrow>=17"]
-rashid = ["rashid>=0.5; python_version >= '3.11'"]
+rashid = ["rashid-core[data]>=0.5.1; python_version >= '3.11'"]
 all = ["stacsdm4py[convert,publish,harvest]"]
 
 [project.scripts]
