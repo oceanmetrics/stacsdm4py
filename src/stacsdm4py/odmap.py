@@ -282,7 +282,9 @@ def odmap_draft(item: Any, objective: str | None = None) -> list[dict[str, Any]]
 
   Returns one row per ODMAP element asked for under `objective` (all of them by default), in protocol order, with
   `value` holding what the document's `sdm:` fields, core fields, other extensions, assets and links say about the
-  element (None where they say nothing), and `source` the crosswalk's `match` (`direct`, `partial`). A prefilled
+  element (None where they say nothing), and `source` the crosswalk's `match` (`direct`, `partial`). Where one
+  field answers a `direct` element the value is the field's value (`gam`); otherwise each part is labelled with the
+  field it comes from (`sdm:source_authority: ...; sci:citation: ...`). A prefilled
   value is a starting point for the author, not the finished answer: `partial` elements carry only part of what
   ODMAP asks. Write the result with `odmap_write`.
   """
@@ -307,5 +309,7 @@ def odmap_draft(item: Any, objective: str | None = None) -> list[dict[str, Any]]
     for p in parts:
       if p not in seen:
         seen.append(p)
+    if len(seen) == 1 and cw["match"] == "direct" and ": " in seen[0]:
+      seen = [seen[0].split(": ", 1)[1]]   # one field answers the element: its value, without the field name
     out.append({**cw, "value": "; ".join(seen) or None, "source": cw["match"] if seen else None})
   return out

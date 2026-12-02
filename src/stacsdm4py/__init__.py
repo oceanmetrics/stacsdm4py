@@ -21,7 +21,8 @@ from .diagnostics import DiagnosticsError, add_diagnostic, diagnostics_bundle, i
 from .extension import SdmExtension
 from .harvest import harvest
 from .odmap import odmap_check, odmap_draft, odmap_read, odmap_write
-from .publish import HostedError, QuotaExceeded, me, ping_harvester, publish, request_review, unpublish
+from .publish import (HostedError, QuotaExceeded, me, ping_harvester, plans, publish, request_review, rotate_token,
+                      unpublish)
 from .validate import Issue, ValidationResult, validate, validate_diagnostics, validate_tree
 
 __version__ = "0.1.0"
@@ -33,8 +34,9 @@ __all__ = [
   "add_diagnostic", "add_file_info", "aggregation", "band_summary", "catalog", "collection", "describe",
   "describe_asset", "diagnostics_bundle", "evaluation", "from_enmeval", "from_odmap", "from_rmms", "harvest",
   "importance_to_predictors", "is_cog", "item_from_raster", "item_from_table", "keyed_table", "me", "metric",
-  "odmap_check", "odmap_draft", "odmap_read", "odmap_write", "ping_harvester", "polygons_to_geoparquet",
-  "polygons_to_pmtiles", "predictor", "publish", "read_item_index", "request_review", "spatial_key", "summarize",
+  "odmap_check", "odmap_draft", "odmap_read", "odmap_write", "ping_harvester", "plans", "polygons_to_geoparquet",
+  "polygons_to_pmtiles", "predictor", "publish", "read_item_index", "request_review", "rotate_token", "spatial_key",
+  "summarize",
   "taxon", "to_cog", "unpublish", "validate", "validate_diagnostics", "validate_tree", "web_mercator_copy",
   "write_catalog", "write_collection", "write_item_index",
 ]

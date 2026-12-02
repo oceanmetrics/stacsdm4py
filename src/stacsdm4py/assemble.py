@@ -17,6 +17,7 @@ import copy
 import datetime as dt
 import json
 import os
+import re
 import struct
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
@@ -694,7 +695,14 @@ def read_item_index(path: str | Path) -> list[dict]:
   json_cols = json.loads(meta.get(b"stacsdm4py:json_columns", b"[]"))
   if not json_cols and have("stac_geoparquet"):
     import stac_geoparquet.arrow as sa
-    return [denull(it) for it in sa.stac_table_to_items(table)]
+    items = [denull(it) for it in sa.stac_table_to_items(table)]
+    for it in items:   # timestamps come back with six fractional digits: written as RFC 3339 without needless zeros
+      for k in TIME_COLUMNS:
+        v = it["properties"].get(k)
+        if isinstance(v, str):
+          it["properties"][k] = re.sub(r"\.(\d*?)0+(Z|[+-]\d\d:\d\d)$", lambda m: ("." + m.group(1) if m.group(1)
+                                                                                     else "") + m.group(2), v)
+    return items
   items = []
   for row in table.to_pylist():
     item: dict[str, Any] = {}

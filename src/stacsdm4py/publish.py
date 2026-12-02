@@ -15,6 +15,7 @@ import copy
 import json
 import mimetypes
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Any, Iterator, Mapping
@@ -34,10 +35,13 @@ SKIP_NAMES = {".DS_Store"}
 
 class HostedError(RuntimeError):
   """the hosted publish API refused a request. `status` is the HTTP status, `error` the API's error code
-  (`missing_token`, `invalid_token`, `quota_exceeded`, `too_large`, `invalid_item`, ...), `payload` its JSON body."""
+  (`missing_token`, `invalid_token`, `not_owner`, `quota_exceeded`, `too_large`, `invalid_item`, `bad_path`,
+  `rate_limited`, ...), `payload` its JSON body, and for `invalid_item` `errors` lists `{pointer, message}`. The same
+  error is raised, before anything is sent, by the checks the client makes itself (names, media types, sizes)."""
 
   def __init__(self, status: int, error: str, message: str, payload: Mapping[str, Any] | None = None):
     self.status, self.error, self.payload = status, error, dict(payload or {})
+    self.errors: list[dict[str, str]] = []   # 422 invalid_item: [{pointer, message}]
     super().__init__(f"{error} ({status}): {message}")
 
 
@@ -177,7 +181,11 @@ def _publish_store(src_dir: Path, target: str, base_url: str | None, dry_run: bo
       continue
     ctype = GEOJSON_T if (data is not None and b'"type": "Feature"' in data[:400]) else \
       (JSON_T if p.suffix == ".json" else mimetypes.guess_type(p.name)[0] or "application/octet-stream")
-    obstore.put(store, key, data if data is not None else p, attributes={"Content-Type": ctype})
+    body = data if data is not None else p
+    try:
+      obstore.put(store, key, body, attributes={"Content-Type": ctype})
+    except NotImplementedError:   # a store without object attributes (a local folder)
+      obstore.put(store, key, body)
   return {"kind": "store", "target": target, "files": n, "bytes": size, "rewritten": docs,
           "root": (base_url.rstrip("/") + "/catalog.json") if base_url else f"{target.rstrip('/')}/catalog.json"}
 
@@ -273,6 +281,23 @@ def _raise_api(r, what: str) -> None:
 
 # ---- the hosted Ocean Metrics API ----
 
+SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_.-]{0,62}[a-z0-9])?$")
+ITEM_RE = re.compile(r"^[A-Za-z0-9_.-]{1,160}$")
+VERSION_FOLDER_RE = re.compile(r"^v\d+$", re.IGNORECASE)
+MAX_ASSETS = 50
+# what the hosted API stores: media type -> the file extensions it goes with
+HOSTED_TYPES = {
+  "image/tiff": (".tif", ".tiff"), "application/vnd.apache.parquet": (".parquet",),
+  "application/vnd.pmtiles": (".pmtiles",), "image/png": (".png",), "application/pdf": (".pdf",),
+  "image/svg+xml": (".svg",), "application/json": (".json", ".geojson"), "application/geo+json": (".json", ".geojson"),
+  "text/csv": (".csv",),
+}
+HOSTED_BY_EXT = {".tif": "image/tiff", ".tiff": "image/tiff", ".parquet": "application/vnd.apache.parquet",
+                 ".pmtiles": "application/vnd.pmtiles", ".png": "image/png", ".pdf": "application/pdf",
+                 ".svg": "image/svg+xml", ".json": "application/json", ".geojson": "application/geo+json",
+                 ".csv": "text/csv"}
+
+
 def _api_base(api: str | None) -> str:
   return (api or os.environ.get(API_ENV) or DEFAULT_API).rstrip("/")
 
@@ -282,6 +307,26 @@ def _token(token: str | None) -> str:
   if not token:
     raise HostedError(401, "missing_token", f"no token: pass token=..., or set the environment variable {TOKEN_ENV}")
   return token
+
+
+def item_errors(body: Mapping[str, Any]) -> list[dict[str, str]]:
+  """the problems of a 422 `invalid_item` answer as `[{pointer, message}]`: from `details[]` when the API sent it,
+  else from the `errors[]` lines, each `"<JSON Pointer>: <message>"`."""
+  out = []
+  details = body.get("details")
+  if isinstance(details, list) and details:
+    for d in details:
+      if isinstance(d, Mapping):
+        out.append({"pointer": str(d.get("pointer") or ""), "message": str(d.get("message") or "")})
+    return out
+  for e in body.get("errors") or []:
+    if isinstance(e, Mapping):
+      out.append({"pointer": str(e.get("pointer") or ""), "message": str(e.get("message") or "")})
+    elif isinstance(e, str):
+      head, sep, tail = e.partition(": ")
+      is_pointer = sep and (head == "" or head.startswith("/"))
+      out.append({"pointer": head if is_pointer else "", "message": tail if is_pointer else e})
+  return out
 
 
 def _hosted_error(r) -> HostedError:
@@ -302,32 +347,80 @@ def _hosted_error(r) -> HostedError:
                          status=r.status_code, payload=body)
   if error == "too_large" and isinstance(body.get("max_item_bytes"), int):
     message += f" (the limit for one item is {_mb(body['max_item_bytes'])})"
-  if error == "invalid_item" and body.get("errors"):
-    message += ": " + "; ".join(str(e if not isinstance(e, dict) else
-                                    f"{e.get('pointer', '')}: {e.get('message', e)}") for e in body["errors"][:10])
-  return HostedError(r.status_code, error, message, body)
+  err = HostedError(r.status_code, error, message, body)
+  if error == "invalid_item":
+    err.errors = item_errors(body)
+    if err.errors:
+      err.args = (err.args[0] + ": " + "; ".join(f"{e['pointer'] or '(item)'}: {e['message']}"
+                                                 for e in err.errors[:10]),)
+  return err
 
 
-def _hosted(method: str, path: str, *, token: str | None, api: str | None, client=None, ok=(200,), **kw):
+def _hosted(method: str, path: str, *, token: str | None, api: str | None, client=None, ok=(200,), auth: bool = True,
+            **kw):
   base = _api_base(api)
-  tok = _token(token)
+  headers = {"Authorization": f"Bearer {_token(token)}"} if auth else {}
   c, own = _client(client, base)
   try:
-    r = c.request(method, f"{base}/{path.lstrip('/')}", headers={"Authorization": f"Bearer {tok}"}, **kw)
+    r = c.request(method, f"{base}/{path.lstrip('/')}", headers=headers, **kw)
   finally:
     if own:
       c.close()
   if r.status_code not in ok:
     raise _hosted_error(r)
   try:
-    return r.json() if r.content else {}
+    out = r.json() if r.content else {}
   except ValueError:
-    return {}
+    out = {}
+  return out if isinstance(out, dict) else {"result": out}
 
 
 def me(token: str | None = None, api: str | None = None, client=None) -> dict[str, Any]:
-  """the signed-in account of the hosted API: `{user, name, tier, quota_bytes, used_bytes, items, max_item_bytes}`."""
+  """the signed-in account of the hosted API: `{user, name, tier, quota_bytes, used_bytes, items, max_item_bytes,
+  unlimited, ...}` (the API may add fields). An unlimited plan has `unlimited: true`; its `quota_bytes` is then a
+  placeholder (2^53 - 1), not a number to compute with."""
   return _hosted("GET", "me", token=token, api=api, client=client)
+
+
+def plans(api: str | None = None, client=None) -> dict[str, Any]:
+  """the plans of the hosted API (`GET /plans`, no token): `{billing, upgrade_url, plans: [{plan, quota_bytes,
+  unlimited, for_sale}]}`."""
+  return _hosted("GET", "plans", token=None, api=api, client=client, auth=False)
+
+
+def rotate_token(token: str | None = None, api: str | None = None, client=None) -> str:
+  """replace the account's token (`POST /token/rotate`): returns the new token, once; the old one stops working at
+  once. The new token is returned to the caller and nowhere else: keep it (e.g. in `$STACSDM_TOKEN`)."""
+  out = _hosted("POST", "token/rotate", token=token, api=api, client=client)
+  if not out.get("token"):
+    raise HostedError(502, "bad_answer", "the API answered without a new token; the old one may still work")
+  return str(out["token"])
+
+
+def check_names(user: str, collection: str, item: str) -> None:
+  """the naming rules of the hosted API, checked before anything is sent: `user` and `collection` are lower-case
+  slugs (`a-z 0-9 _ . -`, at most 64, starting and ending with a letter or digit, no `..`, no `--`); `item` is
+  `A-Z a-z 0-9 _ . -`, at most 160, no `..`; none of the three is `v<digits>` alone (`v1`, `v20261101`), a name the
+  storage keeps for immutable versioned folders. Raises `HostedError` (`bad_path`) naming the offender."""
+  for kind, name in (("user", user), ("collection", collection)):
+    if not isinstance(name, str) or not SLUG_RE.match(name) or ".." in name or "--" in name:
+      raise HostedError(400, "bad_path", f"{kind} name {name!r} cannot be published under: use lower-case letters, "
+                        "digits, '_', '.', '-' (at most 64, starting and ending with a letter or digit, no '..' and "
+                        f"no '--'){', e.g. collection=' + repr(_slug(name)) if kind == 'collection' else ''}. "
+                        "Nothing was uploaded.")
+  if not isinstance(item, str) or not ITEM_RE.match(item) or ".." in item:
+    raise HostedError(400, "bad_path", f"item id {item!r} cannot be published: use letters, digits, '_', '.', '-' "
+                      "(at most 160, no '..'). Nothing was uploaded.")
+  for kind, name in (("user", user), ("collection", collection), ("item", item)):
+    if VERSION_FOLDER_RE.match(name):
+      raise HostedError(400, "bad_path", f"{kind} name {name!r} is 'v' and digits alone, which the storage keeps for "
+                        f"versioned folders: add to it (e.g. {name}-gam, cod-{name}). Nothing was uploaded.")
+
+
+def _slug(name: Any) -> str:
+  s = re.sub(r"[^a-z0-9_.-]+", "-", str(name).lower())
+  s = re.sub(r"-{2,}", "-", re.sub(r"\.{2,}", ".", s)).strip("-._")
+  return s[:64].rstrip("-._") or "collection"
 
 
 def _item_path(user: str, collection: str, item: str) -> str:
@@ -336,7 +429,8 @@ def _item_path(user: str, collection: str, item: str) -> str:
 
 def unpublish(collection: str, item: str, *, user: str | None = None, token: str | None = None,
               api: str | None = None, client=None) -> dict[str, Any]:
-  """delete one Item, and its stored assets, from the hosted API."""
+  """delete one Item, and its stored assets, from the hosted API: `{deleted, released_bytes, used_bytes,
+  quota_bytes}`. Always allowed, also over quota."""
   user = user or me(token, api, client)["user"]
   return _hosted("DELETE", f"collections/{_item_path(user, collection, item)}", token=token, api=api, client=client,
                  ok=(200, 202, 204))
@@ -353,47 +447,88 @@ def request_review(collection: str, item: str, note: str | None = None, *, user:
 
 def ping_harvester(node: str, *, token: str | None = None, api: str | None = None, client=None) -> dict[str, Any]:
   """ask the community harvester to read a registered node now (`POST /harvest/<node>`, no body; the API answers
-  202). The node must be in the registry (`nodes.json`)."""
-  return _hosted("POST", f"harvest/{quote(node, safe='')}", token=token, api=api, client=client, ok=(200, 202))
+  202). The node must be in the registry (`nodes.json`). No token is needed: one is sent only when given."""
+  has_token = bool(token or os.environ.get(TOKEN_ENV))
+  return _hosted("POST", f"harvest/{quote(node, safe='')}", token=token, api=api, client=client, ok=(200, 202),
+                 auth=has_token)
 
 
-def _local_assets(item: Mapping, item_path: Path) -> dict[str, Path]:
-  """asset key -> file, for the assets of an Item whose href is a relative path to a file that exists."""
-  out = {}
-  for k, a in (item.get("assets") or {}).items():
-    href = a.get("href")
-    if isinstance(href, str) and not has_scheme(href):
-      p = (item_path.parent / href).resolve()
-      if p.is_file():
-        out[k] = p
+def hosted_assets(item: Mapping, item_path: Path) -> dict[str, tuple[Path, str]]:
+  """asset key -> (file, media type) for the assets of an Item that the hosted API will store: those whose href is
+  a relative path. An asset with an `http(s)://` (or other absolute) href stays where it is: it is not uploaded and
+  costs nothing.
+
+  Raises `HostedError` (`invalid_item`, before anything is sent) for a relative href with no file behind it, and for
+  a file the API does not host: it takes COG/TIFF, Parquet, PMTiles, PNG, SVG, PDF, JSON and CSV, each under its own
+  extension; an `.rds`, an HTML page, `text/plain` or `application/octet-stream` belongs elsewhere, named by an
+  `https://` href."""
+  assets = item.get("assets") or {}
+  if len(assets) > MAX_ASSETS:
+    raise HostedError(422, "invalid_item", f"item {item.get('id')}: {len(assets)} assets, the API takes at most "
+                      f"{MAX_ASSETS} an item. Nothing was uploaded.")
+  out: dict[str, tuple[Path, str]] = {}
+  for k, a in assets.items():
+    href = a.get("href") if isinstance(a, Mapping) else None
+    if not isinstance(href, str) or has_scheme(href):
+      continue
+    if not re.match(r"^[A-Za-z0-9_.:-]{1,64}$", str(k)):
+      raise HostedError(422, "invalid_item", f"item {item.get('id')}: asset key {k!r} is not one the API takes "
+                        "(letters, digits, '_', '.', ':', '-', at most 64). Nothing was uploaded.")
+    p = (item_path.parent / href).resolve()
+    if not p.is_file():
+      raise HostedError(422, "invalid_item", f"item {item.get('id')}: asset {k!r} names {href}, and there is no such "
+                        f"file beside the Item ({p}). Nothing was uploaded.")
+    ext = p.suffix.lower()
+    declared = str(a.get("type") or "").split(";")[0].strip().lower()
+    mtype = declared or HOSTED_BY_EXT.get(ext, "")
+    if mtype not in HOSTED_TYPES or ext not in HOSTED_TYPES[mtype]:
+      what = f"type {declared!r}" if declared and declared not in HOSTED_TYPES else f"a {ext or 'no-extension'} file" \
+        + (f" declared as {declared}" if declared else "")
+      raise HostedError(422, "invalid_item", f"item {item.get('id')}: asset {k!r} ({p.name}) is {what}, which the "
+                        "hosted API does not store. It takes COG/TIFF (.tif), Parquet (.parquet), PMTiles "
+                        "(.pmtiles), PNG, SVG, PDF, JSON and CSV. Keep the file elsewhere and give the asset an "
+                        "https:// href. Nothing was uploaded.")
+    out[k] = (p, mtype)
   return out
 
 
 def check_quota(needs: Mapping[str, int], account: Mapping[str, Any]) -> None:
-  """the client-side quota check, before any byte is sent: `needs` maps item id -> the bytes of its asset files.
-  Raises `HostedError` (`too_large`) for an item over `max_item_bytes` and `QuotaExceeded` when the total does not
-  fit `quota_bytes - used_bytes`."""
+  """the client-side quota check, before any byte is sent: `needs` maps item id -> the bytes it will store (its
+  asset files plus the Item JSON itself, which the API counts). Raises `HostedError` (`too_large`) for an item over
+  `max_item_bytes` and `QuotaExceeded` when the total does not fit `quota_bytes - used_bytes`. An account with
+  `unlimited: true` has no quota (its `quota_bytes` is a placeholder), only the per-item ceiling."""
   limit = account.get("max_item_bytes")
-  if isinstance(limit, int):
+  if isinstance(limit, int) and not isinstance(limit, bool):
     for item_id, n in needs.items():
       if n > limit:
-        raise HostedError(413, "too_large", f"item {item_id} has {_mb(n)} of assets; the limit for one item is "
+        raise HostedError(413, "too_large", f"item {item_id} is {_mb(n)} with its assets; the limit for one item is "
                           f"{_mb(limit)} (tier {account.get('tier', '?')}). Nothing was uploaded.",
                           {"max_item_bytes": limit, "bytes": n})
+  if account.get("unlimited") is True:
+    return
   quota, used = account.get("quota_bytes"), account.get("used_bytes")
   if isinstance(quota, int) and isinstance(used, int):
     total, free = sum(needs.values()), max(0, quota - used)
     if total > free:
+      more = f" More space: {account['upgrade_url']}." if account.get("upgrade_url") else ""
       raise QuotaExceeded(f"{len(needs)} item(s) need {_mb(total)}, and {_mb(free)} of the {_mb(quota)} quota is free "
-                          f"(tier {account.get('tier', '?')}, {_mb(used)} used). Nothing was uploaded.",
-                          needed_bytes=total, quota_bytes=quota, used_bytes=used, status=402,
-                          payload=dict(account))
+                          f"(tier {account.get('tier', '?')}, {_mb(used)} used). Nothing was uploaded.{more}",
+                          needed_bytes=total, quota_bytes=quota, used_bytes=used,
+                          upgrade_url=account.get("upgrade_url"), status=402, payload=dict(account))
+
+
+def _collection_part(coll: Mapping[str, Any], cid: str) -> bytes:
+  """the optional `collection` part: the Collection's descriptive fields (the API keeps id, extent, structural links
+  and the item index to itself)."""
+  part = {k: v for k, v in coll.items() if k not in ("links", "assets", "id")}
+  part["id"] = cid
+  return json.dumps(part, ensure_ascii=False).encode("utf-8")
 
 
 def _publish_hosted(src_dir: Path, collection: str | None, token: str | None, api: str | None, client,
                     dry_run: bool, validate_first: bool) -> dict[str, Any]:
   found = _collections(src_dir)
-  if not found:
+  if not found or not any(items for _, _, items in found):
     raise ValueError(f"{src_dir}: no collection.json with Items to publish")
   if collection is not None and len(found) > 1:
     raise ValueError(f"{src_dir} holds {len(found)} collections: publish one folder at a time to name it "
@@ -408,29 +543,37 @@ def _publish_hosted(src_dir: Path, collection: str | None, token: str | None, ap
     if bad:
       raise ValueError("not published, the Items are not valid: " + "; ".join(bad[:10]))
   account = me(token, api, client)
+  user = account["user"]
   plan = []
   for _, coll, items in found:
+    cid = collection or coll["id"]
     for ipath, item in items:
-      files = _local_assets(item, ipath)
-      plan.append((collection or coll["id"], item, files, sum(p.stat().st_size for p in files.values())))
-  check_quota({item["id"]: n for _, item, _, n in plan}, account)
-  out: dict[str, Any] = {"kind": "hosted", "target": _api_base(api), "user": account["user"], "items": [],
-                         "bytes": sum(n for *_, n in plan), "used_bytes": account.get("used_bytes"),
-                         "quota_bytes": account.get("quota_bytes")}
+      check_names(user, cid, str(item.get("id")))
+      files = hosted_assets(item, ipath)
+      sent = copy.deepcopy(item)
+      sent["collection"] = cid   # the API wants the Item's collection to be the collection of the path
+      body = json.dumps(sent, ensure_ascii=False).encode("utf-8")
+      # what the API will count: the stored Item JSON and each uploaded file (external https:// assets cost nothing)
+      plan.append((cid, coll, item["id"], body, files, len(body) + sum(p.stat().st_size for p, _ in files.values())))
+  check_quota({item_id: n for _, _, item_id, _, _, n in plan}, account)
+  out: dict[str, Any] = {"kind": "hosted", "target": _api_base(api), "user": user, "items": [],
+                         "bytes": sum(p[-1] for p in plan), "used_bytes": account.get("used_bytes"),
+                         "quota_bytes": account.get("quota_bytes"), "unlimited": account.get("unlimited") is True}
   if dry_run:
-    out["items"] = [{"item_id": item["id"], "collection": cid, "bytes": n} for cid, item, _, n in plan]
+    out["items"] = [{"item_id": item_id, "collection": cid, "bytes": n, "assets": sorted(files)}
+                    for cid, _, item_id, _, files, n in plan]
     return out
-  for cid, item, files, _ in plan:
+  for cid, coll, item_id, body, files, _ in plan:
     handles = []
     try:
-      parts: list[tuple[str, tuple]] = [("item", ("item.json", json.dumps(item).encode("utf-8"), GEOJSON_T))]
-      for key, p in files.items():
+      parts: list[tuple[str, tuple]] = [("item", ("item.json", body, GEOJSON_T)),
+                                        ("collection", ("collection.json", _collection_part(coll, cid), JSON_T))]
+      for key, (p, mtype) in files.items():
         fh = open(p, "rb")
         handles.append(fh)
-        mtype = (item["assets"][key].get("type") or mimetypes.guess_type(p.name)[0] or "application/octet-stream")
-        parts.append((f"asset:{key}", (p.name, fh, mtype.split(";")[0].strip())))
-      res = _hosted("PUT", f"collections/{_item_path(account['user'], cid, item['id'])}", token=token, api=api,
-                    client=client, ok=(200, 201), files=parts)
+        parts.append((f"asset:{key}", (p.name, fh, mtype)))
+      res = _hosted("PUT", f"collections/{_item_path(user, cid, item_id)}", token=token, api=api, client=client,
+                    ok=(200, 201), files=parts)
     finally:
       for fh in handles:
         fh.close()

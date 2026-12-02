@@ -480,6 +480,13 @@ def keyed_table(df_or_path: Any, key: str, scheme: str, resolution: int | None =
     if resolution is not None and found is not None and resolution != found:
       raise ValueError(f"resolution is {resolution}, the H3 cells in {key!r} are resolution {found}")
     resolution = found if resolution is None else resolution
+  sk = {"column": key, "scheme": scheme}
+  if resolution is not None:
+    sk["resolution"] = int(resolution)
+  if href is not None:
+    sk["href"] = href
+  from .describe import check_block
+  check_block({"sdm:spatial_key": sk}, required=False)
   if sort:
     t = t.sort_by(key)
   if dst is None and (src_path is None or src_path.suffix.lower() == ".csv"):
@@ -490,13 +497,6 @@ def keyed_table(df_or_path: Any, key: str, scheme: str, resolution: int | None =
     tmp = out.with_name(out.name + ".part")
     pq.write_table(t, tmp, compression=compression)
     os.replace(tmp, out)
-  sk = {"column": key, "scheme": scheme}
-  if resolution is not None:
-    sk["resolution"] = int(resolution)
-  if href is not None:
-    sk["href"] = href
-  from .describe import check_block
-  check_block({"sdm:spatial_key": sk}, required=False)
   return {"path": out, "sdm:spatial_key": sk, "table:columns": parquet_columns(out), "table:row_count": t.num_rows}
 
 
