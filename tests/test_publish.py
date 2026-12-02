@@ -78,6 +78,59 @@ def test_base_url_makes_every_href_absolute_and_adds_self_links(tree, tmp_path):
   assert json.loads((tree / "cod" / "items" / "a.json").read_text())["assets"]["data"]["href"] == "./a.tif"
 
 
+def test_base_url_rewrites_the_hrefs_inside_the_item_index_as_in_the_json(tree, tmp_path):
+  """regression: the index (items.parquet) holds whole Items; published under base_url it kept their relative hrefs
+  while the Item files beside it had absolute ones."""
+  pytest.importorskip("pyarrow")
+  from stacsdm4py.assemble import multihash_sha256
+  s.write_item_index(tree / "cod")
+  before = (tree / "cod" / "items.parquet").read_bytes()
+  assert [i["assets"]["data"]["href"] for i in s.read_item_index(tree / "cod" / "items.parquet")] == [
+    "./a.tif", "https://example.org/elsewhere/b.tif"]
+  www = tmp_path / "www"
+  out = s.publish(tree, www, base_url="https://example.org/sdm")
+  assert out["rewritten"] == 4 and out["indexes"] == 1 and out["files"] == 7
+  index = s.read_item_index(www / "cod" / "items.parquet")
+  assert [i["id"] for i in index] == ["a", "b"]
+  for row in index:
+    doc = json.loads((www / "cod" / "items" / f"{row['id']}.json").read_text())
+    assert {k: a["href"] for k, a in row["assets"].items()} == {k: a["href"] for k, a in doc["assets"].items()}
+    assert [(l["rel"], l["href"]) for l in row["links"]] == [(l["rel"], l["href"]) for l in doc["links"]]
+    hrefs = [a["href"] for a in row["assets"].values()] + [l["href"] for l in row["links"]]
+    assert hrefs and all(h.startswith("https://example.org/") for h in hrefs)
+  assert index[0]["assets"]["data"]["href"] == "https://example.org/sdm/cod/items/a.tif"
+  assert ("self", "https://example.org/sdm/cod/items/a.json") in [(l["rel"], l["href"]) for l in index[0]["links"]]
+  # the collection's asset describes the file that was published, not the one in the source folder
+  asset = json.loads((www / "cod" / "collection.json").read_text())["assets"]["items"]
+  published = www / "cod" / "items.parquet"
+  assert asset["href"] == "https://example.org/sdm/cod/items.parquet" and asset["roles"] == ["collection-mirror"]
+  assert asset["file:size"] == published.stat().st_size and asset["file:checksum"] == multihash_sha256(published)
+  assert published.read_bytes() != before
+  # the source folder is not touched, and without base_url the index is copied byte for byte
+  assert (tree / "cod" / "items.parquet").read_bytes() == before
+  assert json.loads((tree / "cod" / "collection.json").read_text())["assets"]["items"]["href"] == "./items.parquet"
+  out = s.publish(tree, tmp_path / "copy")
+  assert out["indexes"] == 0 and (tmp_path / "copy" / "cod" / "items.parquet").read_bytes() == before
+  # a dry run counts the index it would write and writes nothing
+  out = s.publish(tree, tmp_path / "dry", base_url="https://example.org/sdm", dry_run=True)
+  assert out["indexes"] == 1 and not (tmp_path / "dry").exists()
+
+
+def test_an_object_store_gets_the_rewritten_item_index_too(tree, tmp_path):
+  obstore = pytest.importorskip("obstore")
+  pytest.importorskip("pyarrow")
+  from obstore.store import MemoryStore
+  s.write_item_index(tree / "cod")
+  store = MemoryStore()
+  out = s.publish(tree, "s3://bucket/sdm", store=store, base_url="https://example.org/sdm")
+  assert out["indexes"] == 1
+  (tmp_path / "items.parquet").write_bytes(bytes(obstore.get(store, "sdm/cod/items.parquet").bytes()))
+  rows = s.read_item_index(tmp_path / "items.parquet")
+  assert rows[0]["assets"]["table"]["href"] == "https://example.org/sdm/cod/items/a.parquet"
+  coll = json.loads(bytes(obstore.get(store, "sdm/cod/collection.json").bytes()))
+  assert coll["assets"]["items"]["file:size"] == (tmp_path / "items.parquet").stat().st_size
+
+
 def test_rewrite_hrefs_resolves_dot_segments_and_replaces_an_old_self_link():
   doc = {"type": "Feature", "links": [{"rel": "self", "href": "http://old/x.json"},
                                       {"rel": "root", "href": "../../catalog.json"}],
@@ -252,6 +305,7 @@ class Hosted:
                     "used_bytes": 0, "items": 0, "max_item_bytes": 90 * 1024 * 1024, "unlimited": False,
                     "curator": False, "plan_status": None, "upgrade_url": "https://example.org/plans", **account}
     self.requests, self.puts, self.respond = [], [], None
+    self.busy, self.retry_after = 0, "2"   # answer 409 publish_in_progress to the next `busy` PUT/DELETE requests
 
   def __call__(self, request: httpx.Request) -> httpx.Response:
     path = request.url.path.removeprefix("/v1/")
@@ -267,6 +321,13 @@ class Hosted:
                                        "plans": [{"plan": "free", "quota_bytes": 10485760, "unlimited": False}]})
     if (request.method, path) == ("POST", "token/rotate"):
       return httpx.Response(200, json={"ok": True, "user": "ada", "token": "tok_new_abcdef"})
+    if request.method in ("PUT", "DELETE") and self.busy > 0:
+      self.busy -= 1
+      if request.method == "PUT":
+        self.puts.append((path, multipart(request)))
+      return httpx.Response(409, headers={"retry-after": self.retry_after} if self.retry_after else {},
+                            json={"error": "publish_in_progress", "message": "another publish or delete of this "
+                                  "account is running", **({"retry_after": 2} if self.retry_after else {})})
     if request.method == "PUT":
       parts = multipart(request)
       self.puts.append((path, parts))
@@ -546,6 +607,75 @@ def test_invalid_items_are_not_sent_to_the_hosted_api(tree):
   with pytest.raises(ValueError, match=r"not published, the Items are not valid: b\.json"):
     hosted(tree, server)
   assert server.requests == []
+
+
+@pytest.fixture
+def naps(monkeypatch):
+  """the waits `publish` would sleep, recorded instead of slept."""
+  waits = []
+  monkeypatch.setattr(pub, "_sleep", waits.append)
+  return waits
+
+
+def test_a_busy_account_is_tried_again_after_retry_after_and_the_files_are_sent_whole_each_time(tree, naps):
+  server = Hosted()
+  server.busy = 2
+  out = hosted(tree, server)
+  assert [r[:2] for r in server.requests] == [("GET", "me")] + [("PUT", "collections/ada/cod/items/a")] * 3 + [
+    ("PUT", "collections/ada/cod/items/b")]
+  assert naps == [2.0, 4.0]   # Retry-After: 2, doubled for the next try
+  # every try carried the whole files, not what was left of them after the first
+  for _, parts in server.puts[:3]:
+    assert [(name, len(body)) for name, _, _, body in parts][2:] == [("asset:data", 1000), ("asset:table", 500)]
+    assert parts[2][3] == TIFF and parts[3][3] == PARQUET
+  assert [i["item_id"] for i in out["items"]] == ["a", "b"]
+
+
+def test_after_the_last_try_a_busy_account_is_a_clear_409(tree, naps):
+  server = Hosted()
+  server.busy = 99
+  with pytest.raises(HostedError) as e:
+    hosted(tree, server)
+  assert (e.value.status, e.value.error, e.value.retry_after) == (409, "publish_in_progress", 2.0)
+  assert "item 'a' was refused 3 times over 6 s" in str(e.value) and "one at a time" in str(e.value)
+  assert TOKEN not in str(e.value)
+  assert [r[0] for r in server.requests] == ["GET", "PUT", "PUT", "PUT"] and naps == [2.0, 4.0]   # 3 tries by default
+
+
+def test_the_number_of_tries_is_an_argument_and_the_wait_has_a_default_and_a_ceiling(tree, naps, monkeypatch):
+  server = Hosted()
+  server.busy = 99
+  with pytest.raises(HostedError, match="refused 1 time over 0 s"):
+    hosted(tree, server, tries=1)
+  assert naps == [] and [r[0] for r in server.requests] == ["GET", "PUT"]
+  # no Retry-After: the client's own backoff, doubled each time, never above the ceiling
+  server = Hosted()
+  server.busy, server.retry_after = 5, None
+  monkeypatch.setattr(pub, "RETRY_WAIT_MAX", 10.0)
+  out = hosted(tree, server, tries=6)
+  assert naps == [2.0, 4.0, 8.0, 10.0, 10.0] and len(out["items"]) == 2
+  for bad in (0, -1, 1.5, True):
+    with pytest.raises(ValueError, match="tries must be a whole number of at least 1"):
+      hosted(tree, Hosted(), tries=bad)
+
+
+def test_another_409_and_other_refusals_are_not_tried_again(tree, naps):
+  server = Hosted()
+  server.respond = httpx.Response(409, json={"error": "conflict", "message": "the item is under review"})
+  with pytest.raises(HostedError, match=r"conflict \(409\)"):
+    hosted(tree, server)
+  assert naps == [] and [r[0] for r in server.requests] == ["GET", "PUT"]
+
+
+def test_unpublish_waits_for_a_busy_account_too(naps):
+  server = Hosted()
+  server.busy = 1
+  kw = dict(token=TOKEN, api=API, client=server.client(), user="ada")
+  assert s.unpublish("cod", "a", **kw)["deleted"] is True
+  assert [r[0] for r in server.requests] == ["DELETE", "DELETE"] and naps == [2.0]
+  server.busy = 9
+  with pytest.raises(HostedError, match="the delete was refused 2 times"):
+    s.unpublish("cod", "a", tries=2, **kw)
 
 
 def test_unpublish_review_and_plans_and_token_rotation():

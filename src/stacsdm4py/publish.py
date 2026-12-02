@@ -17,6 +17,8 @@ import mimetypes
 import os
 import re
 import shutil
+import tempfile
+import time
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 from urllib.parse import quote, urlparse
@@ -42,6 +44,7 @@ class HostedError(RuntimeError):
   def __init__(self, status: int, error: str, message: str, payload: Mapping[str, Any] | None = None):
     self.status, self.error, self.payload = status, error, dict(payload or {})
     self.errors: list[dict[str, str]] = []   # 422 invalid_item: [{pointer, message}]
+    self.retry_after: float | None = None    # 409 publish_in_progress: the seconds the API asked to wait
     super().__init__(f"{error} ({status}): {message}")
 
 
@@ -118,13 +121,61 @@ def rewrite_hrefs(doc: dict, rel_path: str, base_url: str) -> dict:
   return out
 
 
+def _is_index(path: Path) -> bool:
+  return path.suffix.lower() == ".parquet"
+
+
+def _item_indexes(src_dir: Path, base_url: str) -> tuple[dict[str, bytes], dict[str, dict[str, dict]]]:
+  """the item indexes of the tree (a Collection's Parquet asset with role `collection-mirror`), written again from
+  the Items as they are published under `base_url`: an index holds whole Items, so the hrefs inside it must be the
+  rewritten ones too. Returns the new bytes by path in the tree, and by collection document the `file:` fields of
+  its index asset (the size and checksum of the new file)."""
+  from . import assemble
+  root = src_dir.resolve()
+  files: dict[str, bytes] = {}
+  fields: dict[str, dict[str, dict]] = {}
+  for p in _tree(src_dir):
+    coll = _stac_doc(p)
+    if coll is None or coll.get("type") != "Collection":
+      continue
+    rel = p.relative_to(src_dir).as_posix()
+    for key, a in (coll.get("assets") or {}).items():
+      href = a.get("href")
+      if assemble.INDEX_ROLE not in (a.get("roles") or []) or not isinstance(href, str) or has_scheme(href):
+        continue
+      index = (p.parent / href).resolve()
+      if not index.is_file() or index.suffix.lower() != ".parquet" or root not in index.parents:
+        continue
+      items = [rewrite_hrefs(item, ipath.resolve().relative_to(root).as_posix(), base_url)
+               for ipath, item in assemble._collection_items(p.parent, coll) if root in ipath.resolve().parents]
+      if not items:
+        continue
+      with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / index.name
+        assemble.write_index_file(items, rewrite_hrefs(coll, rel, base_url), out)
+        files[index.relative_to(root).as_posix()] = out.read_bytes()
+        fields.setdefault(rel, {})[key] = {k: v for k, v in (("file:size", out.stat().st_size),
+                                                              ("file:checksum", assemble.multihash_sha256(out)))
+                                            if k in a}
+  return files, fields
+
+
 def _payloads(src_dir: Path, base_url: str | None) -> Iterator[tuple[str, Path, bytes | None]]:
-  """(path in the tree, file, the bytes to write instead of the file's own or None) for every file of the tree."""
+  """(path in the tree, file, the bytes to write instead of the file's own or None) for every file of the tree: with
+  `base_url` a STAC document and an item index get new bytes, every other file is copied."""
+  indexes, index_fields = _item_indexes(src_dir, base_url) if base_url else ({}, {})
   for p in _tree(src_dir):
     rel = p.relative_to(src_dir).as_posix()
+    if rel in indexes:
+      yield rel, p, indexes[rel]
+      continue
     doc = _stac_doc(p) if base_url else None
-    data = None if doc is None else \
-      (json.dumps(rewrite_hrefs(doc, rel, base_url), indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    data = None
+    if doc is not None:
+      doc = rewrite_hrefs(doc, rel, base_url)
+      for key, f in index_fields.get(rel, {}).items():
+        doc["assets"][key].update(f)
+      data = (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     yield rel, p, data
 
 
@@ -133,15 +184,16 @@ def _payloads(src_dir: Path, base_url: str | None) -> Iterator[tuple[str, Path, 
 def _publish_folder(src_dir: Path, dst: Path, base_url: str | None, dry_run: bool) -> dict[str, Any]:
   if dst.resolve() == src_dir.resolve() or src_dir.resolve() in dst.resolve().parents:
     raise ValueError(f"the target {dst} is the source folder or inside it")
-  n = size = docs = 0
+  n = size = docs = indexes = 0
   for rel, p, data in _payloads(src_dir, base_url):
-    n, size, docs = n + 1, size + (len(data) if data is not None else p.stat().st_size), docs + (data is not None)
+    n, size = n + 1, size + (len(data) if data is not None else p.stat().st_size)
+    docs, indexes = docs + (data is not None and not _is_index(p)), indexes + (data is not None and _is_index(p))
     if dry_run:
       continue
     out = dst / rel
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(data) if data is not None else shutil.copyfile(p, out)
-  return {"kind": "folder", "target": str(dst), "files": n, "bytes": size, "rewritten": docs,
+  return {"kind": "folder", "target": str(dst), "files": n, "bytes": size, "rewritten": docs, "indexes": indexes,
           "root": (base_url.rstrip("/") + "/catalog.json") if base_url else str(dst / "catalog.json")}
 
 
@@ -173,10 +225,11 @@ def _publish_store(src_dir: Path, target: str, base_url: str | None, dry_run: bo
   if store is None and not dry_run:
     stores = need("obstore.store", "publish", "publishing to an object store")
     store = stores.MemoryStore() if url.startswith("memory://") else stores.from_url(url, **opts)
-  n = size = docs = 0
+  n = size = docs = indexes = 0
   for rel, p, data in _payloads(src_dir, base_url):
     key = f"{prefix}/{rel}" if prefix else rel
-    n, size, docs = n + 1, size + (len(data) if data is not None else p.stat().st_size), docs + (data is not None)
+    n, size = n + 1, size + (len(data) if data is not None else p.stat().st_size)
+    docs, indexes = docs + (data is not None and not _is_index(p)), indexes + (data is not None and _is_index(p))
     if dry_run:
       continue
     ctype = GEOJSON_T if (data is not None and b'"type": "Feature"' in data[:400]) else \
@@ -186,7 +239,7 @@ def _publish_store(src_dir: Path, target: str, base_url: str | None, dry_run: bo
       obstore.put(store, key, body, attributes={"Content-Type": ctype})
     except NotImplementedError:   # a store without object attributes (a local folder)
       obstore.put(store, key, body)
-  return {"kind": "store", "target": target, "files": n, "bytes": size, "rewritten": docs,
+  return {"kind": "store", "target": target, "files": n, "bytes": size, "rewritten": docs, "indexes": indexes,
           "root": (base_url.rstrip("/") + "/catalog.json") if base_url else f"{target.rstrip('/')}/catalog.json"}
 
 
@@ -347,6 +400,12 @@ def _hosted_error(r) -> HostedError:
   if error == "too_large" and isinstance(body.get("max_item_bytes"), int):
     message += f" (the limit for one item is {_mb(body['max_item_bytes'])})"
   err = HostedError(r.status_code, error, message, body)
+  for wait in (r.headers.get("retry-after"), body.get("retry_after")):
+    try:
+      err.retry_after = max(0.0, float(wait))
+      break
+    except (TypeError, ValueError):   # absent, or an HTTP date: the client's own backoff is used
+      continue
   if error == "invalid_item":
     err.errors = item_errors(body)
     if err.errors:
@@ -372,6 +431,37 @@ def _hosted(method: str, path: str, *, token: str | None, api: str | None, clien
   except ValueError:
     out = {}
   return out if isinstance(out, dict) else {"result": out}
+
+
+BUSY = "publish_in_progress"
+TRIES = 3            # how often a publish or delete is sent while the account is busy
+RETRY_WAIT = 2.0     # seconds before the second try when the API names none; doubled for each later one
+RETRY_WAIT_MAX = 30.0
+_sleep = time.sleep  # tests replace it
+
+
+def _when_free(send, tries: int = TRIES, what: str = "publish"):
+  """call `send()`; while the API answers 409 `publish_in_progress` (it takes one publish or delete per account at a
+  time), wait and call it again, `tries` times in all. The wait is the API's `Retry-After` (else `RETRY_WAIT`),
+  doubled for each further try and never above `RETRY_WAIT_MAX`. After the last try a `HostedError` says so."""
+  if not isinstance(tries, int) or isinstance(tries, bool) or tries < 1:
+    raise ValueError(f"tries must be a whole number of at least 1, not {tries!r}")
+  waited = 0.0
+  for n in range(1, tries + 1):
+    try:
+      return send()
+    except HostedError as e:
+      if e.status != 409 or e.error != BUSY:
+        raise
+      if n == tries:
+        err = HostedError(409, BUSY, f"not done, the {what} was refused {tries} time{'s' if tries > 1 else ''} "
+                          f"over {waited:g} s because another publish or delete of this account is still running: "
+                          "send them one at a time, or try again later (tries= sets how often)", e.payload)
+        err.retry_after = e.retry_after
+        raise err from None
+      wait = min(RETRY_WAIT_MAX, (RETRY_WAIT if e.retry_after is None else e.retry_after) * 2 ** (n - 1))
+      _sleep(wait)
+      waited += wait
 
 
 def me(token: str | None = None, api: str | None = None, client=None) -> dict[str, Any]:
@@ -427,12 +517,13 @@ def _item_path(user: str, collection: str, item: str) -> str:
 
 
 def unpublish(collection: str, item: str, *, user: str | None = None, token: str | None = None,
-              api: str | None = None, client=None) -> dict[str, Any]:
+              api: str | None = None, client=None, tries: int = TRIES) -> dict[str, Any]:
   """delete one Item, and its stored assets, from the hosted API: `{deleted, released_bytes, used_bytes,
-  quota_bytes}`. Always allowed, also over quota."""
+  quota_bytes}`. Always allowed, also over quota. While another publish or delete of the account runs (409
+  `publish_in_progress`) it waits and tries again, `tries` times in all."""
   user = user or me(token, api, client)["user"]
-  return _hosted("DELETE", f"collections/{_item_path(user, collection, item)}", token=token, api=api, client=client,
-                 ok=(200, 202, 204))
+  return _when_free(lambda: _hosted("DELETE", f"collections/{_item_path(user, collection, item)}", token=token,
+                                    api=api, client=client, ok=(200, 202, 204)), tries, "delete")
 
 
 def request_review(collection: str, item: str, note: str | None = None, *, user: str | None = None,
@@ -525,7 +616,7 @@ def _collection_part(coll: Mapping[str, Any], cid: str) -> bytes:
 
 
 def _publish_hosted(src_dir: Path, collection: str | None, token: str | None, api: str | None, client,
-                    dry_run: bool, validate_first: bool) -> dict[str, Any]:
+                    dry_run: bool, validate_first: bool, tries: int = TRIES) -> dict[str, Any]:
   found = _collections(src_dir)
   if not found or not any(items for _, _, items in found):
     raise ValueError(f"{src_dir}: no collection.json with Items to publish")
@@ -571,8 +662,14 @@ def _publish_hosted(src_dir: Path, collection: str | None, token: str | None, ap
         fh = open(p, "rb")
         handles.append(fh)
         parts.append((f"asset:{key}", (p.name, fh, mtype)))
-      res = _hosted("PUT", f"collections/{_item_path(user, cid, item_id)}", token=token, api=api, client=client,
-                    ok=(200, 201), files=parts)
+
+      def send():
+        for fh in handles:   # a second try sends the files from their start again
+          fh.seek(0)
+        return _hosted("PUT", f"collections/{_item_path(user, cid, item_id)}", token=token, api=api, client=client,
+                       ok=(200, 201), files=parts)
+
+      res = _when_free(send, tries, f"publish of item {item_id!r}")
     finally:
       for fh in handles:
         fh.close()
@@ -587,7 +684,7 @@ def _publish_hosted(src_dir: Path, collection: str | None, token: str | None, ap
 
 def publish(src_dir: str | Path, target: str | Path, *, base_url: str | None = None, collection: str | None = None,
             token: str | None = None, api: str | None = None, client=None, store=None, dry_run: bool = False,
-            validate_first: bool = True, require_transaction: bool = True) -> dict[str, Any]:
+            validate_first: bool = True, require_transaction: bool = True, tries: int = TRIES) -> dict[str, Any]:
   """publish the catalog tree under `src_dir` (as `write_catalog` or `write_collection` lays it out).
 
   Args:
@@ -599,7 +696,9 @@ def publish(src_dir: str | Path, target: str | Path, *, base_url: str | None = N
       updated (the asset files are not sent: give `base_url`, where they are served);
       `"hosted"`: the Ocean Metrics publish API stores each Item with its asset files.
     base_url: the public URL the tree is (or will be) served under. Static targets: every relative href in the
-      STAC documents is rewritten to it and each document gets a `self` link; without it the tree is copied as is.
+      STAC documents is rewritten to it and each document gets a `self` link; a Collection's item index
+      (`items.parquet`) is written again from the rewritten Items, and its `file:size` and `file:checksum` follow.
+      Without it the tree is copied as is.
     collection: hosted only: the collection name to publish under (default: the Collection's id).
     token: bearer token for the hosted API (default: `$STACSDM_TOKEN`) or for a STAC API.
     api: base URL of the hosted API (default: `$STACSDM_API`, else https://publish.oceanmetrics.io/v1).
@@ -607,23 +706,26 @@ def publish(src_dir: str | Path, target: str | Path, *, base_url: str | None = N
     store: an obstore store to write to in place of the one `target` names (tests pass a `MemoryStore`).
     dry_run: do everything except write, upload or change the API; for `hosted` the quota check still runs.
     validate_first: refuse to publish Items that fail `validate()`.
+    tries: hosted only: how often an Item is sent while the API answers 409 `publish_in_progress` (it takes one
+      publish or delete per account at a time); the wait between tries is its `Retry-After`, doubled each time.
 
   Returns:
-    a dict with `kind` (`folder`, `store`, `api`, `hosted`), `target`, and what was done (`files` and `bytes`;
+    a dict with `kind` (`folder`, `store`, `api`, `hosted`), `target`, and what was done (`files` and `bytes`, the
+    `rewritten` documents and item `indexes`;
     `collections` and `items` created and updated; or the hosted API's answer per item, with its links).
 
   Raises:
     QuotaExceeded: hosted: the assets do not fit the free space of the account (checked before uploading), or the
       API answered 402.
     HostedError: any other refusal of the hosted API (401 `missing_token`/`invalid_token`, 413 `too_large`, 422
-      `invalid_item`).
+      `invalid_item`, 409 `publish_in_progress` after the last of `tries`).
   """
   src_dir = Path(src_dir)
   if not src_dir.is_dir():
     raise NotADirectoryError(f"{src_dir}: publish takes the folder of a catalog or of one collection")
   t = str(target)
   if t == "hosted":
-    return _publish_hosted(src_dir, collection, token, api, client, dry_run, validate_first)
+    return _publish_hosted(src_dir, collection, token, api, client, dry_run, validate_first, tries)
   if validate_first:
     from .validate import validate
     bad = []

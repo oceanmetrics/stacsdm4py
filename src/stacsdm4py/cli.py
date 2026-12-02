@@ -78,7 +78,7 @@ def _publish(a) -> int:
   from .publish import HostedError, publish
   try:
     out = publish(a.src_dir, a.target, base_url=a.base_url, collection=a.collection, api=a.api, dry_run=a.dry_run,
-                  validate_first=not a.no_validate)
+                  validate_first=not a.no_validate, tries=a.tries)
   except HostedError as e:
     print(f"stacsdm publish: {e}", file=sys.stderr)
     return 2
@@ -177,6 +177,8 @@ def parser() -> argparse.ArgumentParser:
   p.add_argument("--collection", help="hosted: the collection name")
   p.add_argument("--api", help="hosted: the API base URL (default $STACSDM_API)")
   p.add_argument("--ping", metavar="NODE", help="then ask the community harvester to read this node")
+  p.add_argument("--tries", type=int, default=3,
+                 help="hosted: how often an item is sent while another publish of the account runs (default 3)")
   p.add_argument("--dry-run", action="store_true")
   p.add_argument("--no-validate", action="store_true")
   p.set_defaults(fn=_publish)

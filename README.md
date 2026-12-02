@@ -173,7 +173,7 @@ print(res.ok, [(e.pointer, e.message) for e in res.errors])
 
 | Target | What happens |
 |---|---|
-| a folder, `file:///...` | the tree is copied; with `base_url` every href is made absolute and `self` links are added |
+| a folder, `file:///...` | the tree is copied; with `base_url` every href is made absolute, `self` links are added and the item index is written again |
 | `s3://`, `r2://`, `gs://`, `az://` | the same, into an object store through obstore (credentials from the environment) |
 | the URL of a STAC API | Collections and Items are created or updated through the transaction extension (httpx) |
 | `"hosted"` | the Ocean Metrics publish API stores each Item and its files and answers with public links |
@@ -182,7 +182,9 @@ The hosted API needs a token, from the argument or the environment variable `STA
 `Authorization` header and is never printed, logged or written to disk. Before anything is uploaded the client
 checks what the API would refuse: names (lower-case slugs, not `v<digits>` alone), media types (COG, Parquet, PMTiles,
 PNG, SVG, PDF, JSON, CSV; an asset with an `https://` href stays where it is and costs nothing), the per-item limit and
-the quota (asset files plus the Item JSON), and raises `QuotaExceeded` or `HostedError` with the numbers.
+the quota (asset files plus the Item JSON), and raises `QuotaExceeded` or `HostedError` with the numbers. The API
+takes one publish or delete per account at a time: while it answers 409 `publish_in_progress` the client waits (its
+`Retry-After`, doubled each time) and sends the Item again, `tries=3` times in all, then raises `HostedError`.
 
 ```python
 # not run: needs an account

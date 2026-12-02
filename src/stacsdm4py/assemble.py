@@ -615,21 +615,37 @@ def write_item_index(collection_dir: str | Path, *, engine: str = "auto", regist
   Returns:
     `{"path", "items", "engine", "unified": [property names], "json_columns": [...]}`.
   """
-  pq = need("pyarrow.parquet", "harvest", "write_item_index")
-  pa = need("pyarrow", "harvest", "write_item_index")
   collection_dir = Path(collection_dir)
   coll_path = collection_dir / "collection.json"
   coll = read_json(coll_path)
   found = _collection_items(collection_dir, coll)
   if not found:
     raise ValueError(f"{collection_dir}: the Collection has no Items to index")
-  ids = [it["id"] for _, it in found]
-  if len(set(ids)) != len(ids):
-    raise ValueError("item index: duplicate item ids")
-  items, unified = unify_items([it for _, it in found])
+  out = collection_dir / INDEX_NAME
+  info = write_index_file([it for _, it in found], coll, out, engine)
+  if register:
+    assets = coll.setdefault("assets", {})
+    assets[INDEX_KEY] = {"href": f"./{INDEX_NAME}", "type": PARQUET_T, "roles": [INDEX_ROLE],
+                         "title": "Item index (stac-geoparquet)", "file:size": out.stat().st_size,
+                         "file:checksum": multihash_sha256(out)}
+    _add_ext(coll, "file")
+    write_json(coll_path, coll)
+  return {"path": out, **info}
+
+
+def write_index_file(items: Sequence[Mapping], coll: Mapping, out: str | Path, engine: str = "auto") -> dict[str, Any]:
+  """write the Items given, of the Collection `coll`, as an item index at `out` (what `write_item_index` does for
+  the Items of a folder; `publish(base_url=...)` uses it to write the index of the Items as published). Returns
+  `{"items", "engine", "unified", "json_columns"}`."""
+  pq = need("pyarrow.parquet", "harvest", "the item index (items.parquet)")
+  pa = need("pyarrow", "harvest", "the item index (items.parquet)")
   if engine not in ("auto", "stac-geoparquet", "pyarrow"):
     raise ValueError(f"engine {engine!r}: use auto, stac-geoparquet or pyarrow")
-  out = collection_dir / INDEX_NAME
+  ids = [it["id"] for it in items]
+  if len(set(ids)) != len(ids):
+    raise ValueError("item index: duplicate item ids")
+  items, unified = unify_items(list(items))
+  out = Path(out)
   tmp = out.with_name(out.name + ".part")
   used, json_cols = "pyarrow", []
   if engine == "stac-geoparquet" or (engine == "auto" and have("stac_geoparquet")):
@@ -654,14 +670,7 @@ def write_item_index(collection_dir: str | Path, *, engine: str = "auto", regist
             b"stacsdm4py:json_columns": json.dumps(json_cols).encode()}
     pq.write_table(table.replace_schema_metadata(meta), tmp, compression="zstd")
   os.replace(tmp, out)
-  if register:
-    assets = coll.setdefault("assets", {})
-    assets[INDEX_KEY] = {"href": f"./{INDEX_NAME}", "type": PARQUET_T, "roles": [INDEX_ROLE],
-                         "title": "Item index (stac-geoparquet)", "file:size": out.stat().st_size,
-                         "file:checksum": multihash_sha256(out)}
-    _add_ext(coll, "file")
-    write_json(coll_path, coll)
-  return {"path": out, "items": len(items), "engine": used, "unified": unified, "json_columns": json_cols}
+  return {"items": len(items), "engine": used, "unified": unified, "json_columns": json_cols}
 
 
 def denull(value: Any, _top: bool = True) -> Any:
