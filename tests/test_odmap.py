@@ -29,6 +29,17 @@ def test_the_crosswalk_is_the_specs_own_file_with_one_row_per_element():
     "Overview", "Data", "Model", "Assessment", "Prediction"}
 
 
+def test_the_crosswalk_of_the_released_1_1_0_maps_areas_and_reviews():
+  from collections import Counter
+  cw = {r["element_id"]: r for r in odmap.crosswalk()}
+  assert Counter(r["match"] for r in cw.values()) == {"direct": 28, "partial": 36, "none": 20}
+  assert (cw["d_bio_11"]["match"], cw["d_bio_11"]["sdm"]) == ("partial", "sdm:areas with role background")
+  assert (cw["a_plausibility_2"]["match"], cw["a_plausibility_2"]["sdm"]) == (
+    "direct", "sdm:reviews; sdm:evaluation.notes")
+  assert (cw["p_output_2"]["match"], cw["p_output_2"]["sdm"]) == ("partial",
+                                                                  "sdm:areas with role mask; sdm:method_detail")
+
+
 def test_no_copy_of_the_gpl_odmap_dictionary_is_in_the_package():
   import stacsdm4py
   from pathlib import Path
@@ -135,12 +146,58 @@ def test_odmap_draft_prefills_the_elements_the_item_can_answer():
   assert val["d_bio_1"] == "Gadus morhua" and val["d_pred_1"] == "sst, depth"
   assert "Example Marine Institute" in val["o_authorship_2"] and "10.1234/example" in val["o_authorship_4"]
   assert "probability" in val["p_output_1"] and "thin plate splines" in val["m_settings_1"]
-  assert val["a_plausibility_2"] == "sdm:evaluation.notes: reviewed by an expert"   # partial: labelled
+  assert val["a_plausibility_2"] == "reviewed by an expert"   # direct, and one field answers: its value
+  assert val["o_authorship_2"].startswith("sdm:source_authority: ")   # partial: labelled with its field
+  assert val["d_bio_11"] is None   # no sdm:areas in this Item
   assert val["o_objective_1"] is None
   src = {r["element_id"]: r["source"] for r in rows}
   assert src["o_algorithms_1"] == "direct" and src["o_authorship_2"] == "partial" and src["o_objective_1"] is None
   # an element the crosswalk maps to nothing stays empty
   assert all(r["value"] is None for r in rows if r["match"] == "none" and not r["stac"])
+
+
+def test_odmap_draft_answers_background_post_processing_and_expert_judgement_from_areas_and_reviews():
+  from stacsdm4py.describe import area, review
+  item = json.loads(json.dumps(ITEM))
+  item["properties"]["sdm:areas"] = [
+    area("background", title="Realms with a record", scheme="marine_realms", gazetteer="https://example.org/places",
+         ids=["marine_realms:3", 11]),
+    area("mask", scheme="iucn_range", asset="range"),
+    area(["background", "mask"], scheme="buffer", description="200 km around the records",
+         href="https://example.org/buffer.parquet")]
+  item["properties"]["sdm:reviews"] = [
+    review({"name": "Josiah Carberry", "id": "https://orcid.org/0000-0002-1825-0097",
+            "affiliation": "Example Marine Institute"}, "2026-11-20", rating=4, comment="Core range is right.",
+           version="2"),
+    review("https://example.org/reviewers/r-0042", "2026-11-21")]
+  rows = {r["element_id"]: r for r in odmap.odmap_draft(item)}
+  # background data: the areas with role background, not the one that is only a mask
+  assert rows["d_bio_11"]["source"] == "partial" and rows["d_bio_11"]["value"] == (
+    "sdm:areas: Realms with a record [background] (scheme marine_realms; https://example.org/places: "
+    "marine_realms:3, 11) | buffer [background, mask] (https://example.org/buffer.parquet; 200 km around the records)")
+  # post-processing: the areas with role mask, beside the free text of sdm:method_detail
+  assert rows["p_output_2"]["value"] == (
+    "sdm:areas: iucn_range [mask] (asset range) | buffer [background, mask] (https://example.org/buffer.parquet; "
+    "200 km around the records); sdm:method_detail: thin plate splines")
+  # expert judgement: reviewer, date, rating and comment of each review, then the notes
+  assert rows["a_plausibility_2"]["source"] == "direct" and rows["a_plausibility_2"]["value"] == (
+    "sdm:reviews: 4/5 by Josiah Carberry, Example Marine Institute (https://orcid.org/0000-0002-1825-0097), "
+    "2026-11-20, version 2: Core range is right. | reviewed by https://example.org/reviewers/r-0042, 2026-11-21; "
+    "sdm:evaluation.notes: reviewed by an expert")
+  # reviews alone answer the element with their text, unlabelled
+  del item["properties"]["sdm:evaluation"]["notes"]
+  item["properties"]["sdm:reviews"].pop()
+  assert {r["element_id"]: r["value"] for r in odmap.odmap_draft(item)}["a_plausibility_2"].startswith(
+    "4/5 by Josiah Carberry")
+  # an Item whose only areas are masks says nothing about the background
+  item["properties"]["sdm:areas"] = [area("mask", scheme="eez", href="https://example.org/eez.parquet")]
+  assert {r["element_id"]: r["value"] for r in odmap.odmap_draft(item)}["d_bio_11"] is None
+
+
+def test_an_empty_expert_judgement_is_advised_with_the_fields_that_can_supply_it(tmp_path):
+  by_id = {a.pointer: a for a in odmap.odmap_check(write(tmp_path / "o.csv", [])).advice}
+  assert by_id["a_plausibility_2"].fix_hint == "the STAC metadata can supply it (sdm:reviews; sdm:evaluation.notes)"
+  assert by_id["d_bio_11"].fix_hint is None   # partial: the area, not the sample size ODMAP asks for
 
 
 def test_odmap_draft_under_an_objective_names_it_and_leaves_out_what_it_does_not_ask_for():

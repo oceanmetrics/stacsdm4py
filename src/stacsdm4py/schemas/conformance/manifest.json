@@ -59,6 +59,20 @@
       "description": "sdm:evaluation with metrics (one with partition and threshold) and notes."
     },
     {
+      "path": "valid/item-areas.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "areas",
+      "description": "sdm:areas: one area with every key and both roles, named by gazetteer identifiers, and one given by an asset with role area."
+    },
+    {
+      "path": "valid/item-reviews.json",
+      "schema": "sdm-1.1.0",
+      "valid": true,
+      "rule": "reviews",
+      "description": "sdm:reviews: one review with every key and a reviewer named by an ORCID iD, and one that only states the surface was looked at by a reviewer known by a publisher-issued identifier."
+    },
+    {
       "path": "valid/item-asset-fields.json",
       "schema": "sdm-1.1.0",
       "valid": true,
@@ -406,6 +420,118 @@
       "rule": "evaluation-non-empty",
       "description": "sdm:evaluation holds metrics, notes or both.",
       "error_pointer": "/properties/sdm:evaluation"
+    },
+    {
+      "path": "invalid/item-areas-missing-roles.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "area-roles",
+      "description": "An area requires roles.",
+      "error_pointer": "/properties/sdm:areas/0/roles"
+    },
+    {
+      "path": "invalid/item-areas-roles-empty.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "area-roles-non-empty",
+      "description": "area.roles holds at least one role.",
+      "error_pointer": "/properties/sdm:areas/0/roles"
+    },
+    {
+      "path": "invalid/item-areas-object.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "areas-array",
+      "description": "sdm:areas is an array of Area Objects, not one object.",
+      "error_pointer": "/properties/sdm:areas"
+    },
+    {
+      "path": "invalid/item-areas-ids-type.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "area-ids",
+      "description": "area.ids holds strings or integers.",
+      "error_pointer": "/properties/sdm:areas/0/ids/0"
+    },
+    {
+      "path": "invalid/item-areas-closed.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "area-closed",
+      "description": "An Area Object accepts only its defined keys; a geometry goes in an asset with role area.",
+      "error_pointer": "/properties/sdm:areas/0/geometry"
+    },
+    {
+      "path": "invalid/item-reviews-missing-reviewer.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "review-required",
+      "description": "A review requires reviewer and date.",
+      "error_pointer": "/properties/sdm:reviews/0/reviewer"
+    },
+    {
+      "path": "invalid/item-reviews-missing-date.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "review-required",
+      "description": "A review requires reviewer and date.",
+      "error_pointer": "/properties/sdm:reviews/0/date"
+    },
+    {
+      "path": "invalid/item-reviews-reviewer-empty.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "reviewer-non-empty",
+      "description": "A reviewer holds name, id or affiliation.",
+      "error_pointer": "/properties/sdm:reviews/0/reviewer"
+    },
+    {
+      "path": "invalid/item-reviews-email-name.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "reviewer-no-contact",
+      "description": "A review holds no contact detail: an @ in reviewer.name is rejected.",
+      "error_pointer": "/properties/sdm:reviews/0/reviewer/name"
+    },
+    {
+      "path": "invalid/item-reviews-email-id.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "reviewer-id-url",
+      "description": "reviewer.id is an http(s) URL, not a mailto address.",
+      "error_pointer": "/properties/sdm:reviews/0/reviewer/id"
+    },
+    {
+      "path": "invalid/item-reviews-phone.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "reviewer-closed",
+      "description": "A Reviewer Object accepts only name, id and affiliation.",
+      "error_pointer": "/properties/sdm:reviews/0/reviewer/phone"
+    },
+    {
+      "path": "invalid/item-reviews-rating-range.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "range-review-rating",
+      "description": "review.rating is an integer from 1 to 5.",
+      "error_pointer": "/properties/sdm:reviews/0/rating"
+    },
+    {
+      "path": "invalid/item-reviews-rating-half.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "review-rating-integer",
+      "description": "review.rating is a whole number of stars.",
+      "error_pointer": "/properties/sdm:reviews/0/rating"
+    },
+    {
+      "path": "invalid/item-reviews-date.json",
+      "schema": "sdm-1.1.0",
+      "valid": false,
+      "rule": "review-date",
+      "description": "review.date starts with a YYYY-MM-DD day.",
+      "error_pointer": "/properties/sdm:reviews/0/date"
     },
     {
       "path": "invalid/asset-spatial-key-missing-column.json",

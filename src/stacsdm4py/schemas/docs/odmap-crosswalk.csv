@@ -34,7 +34,7 @@ Data,Biodiversity data,Clipping,d_bio_7,true,none,,,,
 Data,Biodiversity data,Scaling,d_bio_8,true,none,,,"dataPrep$geographic$spatialThin: rule,notes",
 Data,Biodiversity data,Cleaning,d_bio_9,true,none,,,"dataPrep$biological$duplicateRemoval,dataPrep$biological$questionablePointRemoval,dataPrep$biological$cultivatedRemoval,dataPrep$biological$nonNativeRemoval,dataPrep$geographic$geographicalOutlierRemoval, dataPrep$geographic$centroidRemoval,dataPrep$geographic$pointInPolygon,dataPrep$geographic$altitudeRemoval: rule,notes",
 Data,Biodiversity data,Absence data,d_bio_10,false,none,,,data$occurrence: absenceSampleSize,
-Data,Biodiversity data,Background data,d_bio_11,false,none,,,"data$occurrence: backgroundSampleSizeSet,backgroundSampleSizeRule",
+Data,Biodiversity data,Background data,d_bio_11,false,partial,sdm:areas with role background,,"data$occurrence: backgroundSampleSizeSet,backgroundSampleSizeRule","the area background was drawn from, not the sample size"
 Data,Biodiversity data,Errors and biases,d_bio_12,true,none,,,data$occurrence: spatialAccuracy,
 Data,Data partitioning,Training data,d_part_1,false,partial,sdm:evaluation.metrics[].partition,,,"names the partition a metric used, not how it was made"
 Data,Data partitioning,Validation data,d_part_2,false,partial,sdm:evaluation.metrics[].partition,,,"names the partition a metric used, not how it was made"
@@ -75,9 +75,9 @@ Assessment,Performance statistics,Performance on training data,a_perform_1,false
 Assessment,Performance statistics,Performance on validation data,a_perform_2,false,direct,sdm:evaluation.metrics[] with partition validation or cv,,assessment$testingDataStats: metric,
 Assessment,Performance statistics,Performance on test data,a_perform_3,false,direct,sdm:evaluation.metrics[] with partition test,,assessment$evaluationDataStats: metric,
 Assessment,Plausibility check,Response shapes,a_plausibility_1,false,direct,sdm:diagnostic response_curve with sdm:predictor,asset with role diagnostic,,also response_curves in the diagnostics bundle
-Assessment,Plausibility check,Expert judgement,a_plausibility_2,false,partial,sdm:evaluation.notes,,assessment: expertJudgemnet,free text
+Assessment,Plausibility check,Expert judgement,a_plausibility_2,false,direct,sdm:reviews; sdm:evaluation.notes,,assessment: expertJudgemnet,"reviewer, date, rating and comment"
 Prediction,Prediction output,Prediction unit,p_output_1,false,direct,sdm:value_unit; sdm:value_range,raster:bands[].unit,prediction$continuous: units,
-Prediction,Prediction output,Post-processing,p_output_2,true,partial,sdm:method_detail,processing:lineage,,free text
+Prediction,Prediction output,Post-processing,p_output_2,true,partial,sdm:areas with role mask; sdm:method_detail,processing:lineage,,"the mask is structured, the rest free text"
 Prediction,Uncertainty quantification,Algorithmic uncertainty,p_uncertainty_1,true,partial,sdm:uncertainty_type; sdm:uncertainty_level; sdm:of,asset with role uncertainty,prediction$uncertainty: algorithmic,the uncertainty surface; its source is free text in the asset description
 Prediction,Uncertainty quantification,Input data uncertainty,p_uncertainty_2,true,partial,sdm:uncertainty_type; sdm:uncertainty_level; sdm:of,asset with role uncertainty,prediction$uncertainty: inputData,the uncertainty surface; its source is free text in the asset description
 Prediction,Uncertainty quantification,Parameter uncertainty,p_uncertainty_3,true,partial,sdm:uncertainty_type; sdm:uncertainty_level; sdm:of,asset with role uncertainty,,the uncertainty surface; its source is free text in the asset description

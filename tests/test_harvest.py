@@ -72,8 +72,10 @@ def test_the_first_run_writes_the_ledger_of_valid_items_and_says_what_was_wrong(
   table = pq.read_table(ledger / "items.parquet")
   assert table.column_names == ["node", "collection", "id", "canonical", "harvested", "level", "checksum",
                                 "sdm:response_type", "sdm:method", "sdm:source_authority", "sdm:temporal_interval",
-                                "bbox", "datetime", "start_datetime", "end_datetime", "deprecated",
-                                "deprecated_since", "item"]
+                                "n_reviews", "rating_mean", "bbox", "datetime", "start_datetime", "end_datetime",
+                                "deprecated", "deprecated_since", "item"]
+  assert table.column_names == hv.LEDGER_COLUMNS
+  assert str(table.schema.field("n_reviews").type) == "int32" and str(table.schema.field("rating_mean").type) == "double"
   rows = rows_of(nodes["out"])
   assert sorted(rows) == [("good", "cod", "a"), ("good", "cod", "b"), ("mixed", "whales", "ok")]
   r = rows[("mixed", "whales", "ok")]
@@ -85,6 +87,7 @@ def test_the_first_run_writes_the_ledger_of_valid_items_and_says_what_was_wrong(
   assert (r["sdm:response_type"], r["sdm:method"], r["sdm:source_authority"], r["sdm:temporal_interval"]) == (
     "probability", "gam", "Example Marine Institute", "static")
   assert r["bbox"] == [-10.0, 40.0, 0.0, 50.0] and r["datetime"] is None
+  assert r["n_reviews"] == 0 and r["rating_mean"] is None   # no sdm:reviews: none counted, no mean
   assert (r["start_datetime"], r["end_datetime"]) == ("2000-01-01T00:00:00Z", "2019-12-31T00:00:00Z")
   assert rows[("good", "cod", "b")]["sdm:method"] == "brt"
   assert rows[("good", "cod", "a")]["canonical"] == f"{nodes['good_url']}/cod/items/a.json"
@@ -294,3 +297,160 @@ def test_an_api_node_is_paged_through_its_collections_and_items(tmp_path):
   assert [(c["id"], c["items"], c["source"]) for c in colls] == [("fish", 6, "api")]
   capped = s.harvest(registry, tmp_path / "capped", now=T1, client=client, max_items_per_collection=2)
   assert capped["nodes"]["api"]["items"] == 2 and capped["nodes"]["api"]["partial"] == ["fish"]
+
+
+# ---- reviews in the ledger ----
+
+ORCID = "https://orcid.org/0000-0002-1825-0097"   # the fictional Josiah Carberry
+
+
+def test_review_stats_counts_the_reviews_and_averages_the_ratings_given():
+  rated = lambda *stars: {"properties": {"sdm:reviews": [
+    {"reviewer": {"id": ORCID}, "date": "2026-11-20", **({"rating": n} if n else {})} for n in stars]}}
+  assert hv.review_stats(rated(4, 5, None)) == (3, 4.5)
+  assert hv.review_stats(rated(2)) == (1, 2.0)
+  assert hv.review_stats(rated(None, None)) == (2, None)   # looked at, never rated: no mean, not zero
+  assert hv.review_stats({"properties": {}}) == (0, None) and hv.review_stats({}) == (0, None)
+  assert hv.review_stats({"properties": {"sdm:reviews": "x"}}) == (0, None)
+
+
+def test_the_ledger_counts_the_reviews_of_each_item_and_gives_the_mean_rating(tmp_path, serve):
+  r = lambda day, **kw: s.review(ORCID, day, **kw)
+  items = [make_item("two-rated", **{"sdm:reviews": [r("2026-11-20", rating=4), r("2026-11-21", rating=5),
+                                                     r("2026-11-22", comment="looked at")]}),
+           make_item("unrated", **{"sdm:reviews": [r("2026-11-20")]}),
+           make_item("none")]
+  node = tmp_path / "node"
+  s.write_catalog(s.catalog("node", "A node with reviewed surfaces"), node,
+                  {"cod": (s.collection("cod", "Cod", items, license="CC-BY-4.0"), items)})
+  url, _ = serve(node)
+  s.harvest([{"id": "n", "title": "N", "url": f"{url}/catalog.json", "kind": "static"}], tmp_path / "out", now=T1)
+  got = {k[2]: (v["n_reviews"], v["rating_mean"]) for k, v in rows_of(tmp_path / "out").items()}
+  assert got == {"two-rated": (3, 4.5), "unrated": (1, None), "none": (0, None)}
+  table = pq.read_table(tmp_path / "out" / "ledger" / "items.parquet")
+  assert table.column("rating_mean").null_count == 2 and table.column("n_reviews").null_count == 0
+
+
+# ---- contact details stay at the origin ----
+
+CONTACTS = [{"name": "Josiah Carberry", "organization": "Example Marine Institute", "position": "Curator",
+             "roles": ["host"], "emails": [{"value": "j.carberry@example.org", "roles": ["work"]}],
+             "phones": [{"value": "+1 555 0100"}],
+             "links": [{"href": "https://example.org/people/jc", "rel": "about"},
+                       {"href": "mailto:j.carberry@example.org", "rel": "about"}]},
+            {"organization": "Example Marine Institute", "emails": [{"value": "data@example.org"}]}]
+PROVIDERS = [{"name": "Example Marine Institute", "roles": ["producer"], "url": "https://example.org",
+              "email": "data@example.org", "phone": "+1 555 0101"}]
+
+
+def test_without_contacts_removes_emails_and_phones_and_keeps_who_and_where():
+  doc = {"type": "Collection", "id": "c", "contacts": CONTACTS, "providers": PROVIDERS,
+         "geometry": {"type": "Point", "coordinates": [0, 0]},
+         "assets": {"report": {"href": "https://example.org/r.pdf", "contacts": [{"name": "Josiah Carberry",
+                                                                                 "emails": [{"value": "x@example.org"}]}]}},
+         "properties": {"contacts": CONTACTS[:1], "providers": [{"name": "A lab", "url": "mailto:lab@example.org"}],
+                        "sdm:reviews": [{"reviewer": {"name": "Josiah Carberry", "id": ORCID}, "date": "2026-11-20"}]}}
+  before = json.dumps(doc, sort_keys=True)
+  out = hv.without_contacts(doc)
+  assert json.dumps(doc, sort_keys=True) == before   # the document given is not changed
+  text = json.dumps(out)
+  assert "@" not in text and "555" not in text and "mailto:" not in text
+  assert out["contacts"] == [
+    {"name": "Josiah Carberry", "organization": "Example Marine Institute", "position": "Curator", "roles": ["host"],
+     "links": [{"href": "https://example.org/people/jc", "rel": "about"}]},
+    {"organization": "Example Marine Institute"}]
+  assert out["providers"] == [{"name": "Example Marine Institute", "roles": ["producer"], "url": "https://example.org"}]
+  assert out["assets"]["report"] == {"href": "https://example.org/r.pdf", "contacts": [{"name": "Josiah Carberry"}]}
+  assert out["properties"]["providers"] == [{"name": "A lab"}]
+  # a review holds no contact detail by its schema, and is kept whole
+  assert out["properties"]["sdm:reviews"] == doc["properties"]["sdm:reviews"] and out["geometry"] == doc["geometry"]
+  # only the entries of contacts and providers are touched: another key named email is not this function's business
+  assert hv.without_contacts({"id": "x", "email": "a@example.org", "contacts": "see the website"}) == {
+    "id": "x", "email": "a@example.org", "contacts": "see the website"}
+
+
+@pytest.fixture
+def contact_node(tmp_path, serve):
+  """a node whose Collection and Item carry contacts and providers with email addresses and telephone numbers."""
+  item = make_item("a", contacts=CONTACTS, providers=PROVIDERS)
+  coll = s.collection("cod", "Cod", [item], license="CC-BY-4.0", providers=PROVIDERS, extra={"contacts": CONTACTS})
+  root = tmp_path / "node"
+  s.write_catalog(s.catalog("node", "A node that names its people"), root, {"cod": (coll, [item])}, index=False)
+  url, _ = serve(root)
+  origin = json.loads((root / "cod" / "items" / "a.json").read_text())
+  assert "j.carberry@example.org" in json.dumps(origin) and "@" in (root / "cod" / "collection.json").read_text()
+  return {"registry": [{"id": "n", "title": "N", "url": f"{url}/catalog.json", "kind": "static"}],
+          "origin": origin, "out": tmp_path / "out", "root": root}
+
+
+def test_the_ledger_does_not_republish_contact_details(contact_node):
+  out = contact_node["out"]
+  s.harvest(contact_node["registry"], out, now=T1)
+  row, = hv.read_ledger(out)
+  assert "@" not in row["item"] and "555" not in row["item"]
+  item = json.loads(row["item"])
+  assert [c.get("name") for c in item["properties"]["contacts"]] == ["Josiah Carberry", None]
+  assert item["properties"]["contacts"][0]["organization"] == "Example Marine Institute"
+  assert item["properties"]["contacts"][0]["links"] == [{"href": "https://example.org/people/jc", "rel": "about"}]
+  assert item["properties"]["providers"] == [{"name": "Example Marine Institute", "roles": ["producer"],
+                                              "url": "https://example.org"}]
+  assert item == hv.without_contacts(contact_node["origin"])   # nothing else differs from the origin
+  # the checksum is the one of the Item at its origin, not of the copy held here
+  assert row["checksum"] == hashlib.sha256(hv.canonical_item(contact_node["origin"])).hexdigest()
+  assert row["checksum"] != hashlib.sha256(hv.canonical_item(item)).hexdigest()
+  text = (out / "ledger" / "collections.json").read_text()
+  coll = json.loads(text)[0]["collection"]
+  assert "@" not in json.dumps(coll["contacts"]) and "@" not in json.dumps(coll["providers"]) and "@" not in text
+  assert "555" not in text and coll["contacts"][0]["name"] == "Josiah Carberry"
+  assert coll["providers"][0]["name"] == "Example Marine Institute"
+  assert "leave out the email addresses" in json.loads((out / "ledger" / "catalog.json").read_text())["description"]
+  # nothing at the origin was touched
+  assert json.loads((contact_node["root"] / "cod" / "items" / "a.json").read_text()) == contact_node["origin"]
+
+
+def test_redact_contacts_false_keeps_the_documents_as_the_node_serves_them(contact_node):
+  out = contact_node["out"]
+  s.harvest(contact_node["registry"], out, now=T1, redact_contacts=False)
+  row, = hv.read_ledger(out)
+  assert json.loads(row["item"]) == contact_node["origin"] and "j.carberry@example.org" in row["item"]
+  assert row["checksum"] == hashlib.sha256(hv.canonical_item(json.loads(row["item"]))).hexdigest()
+  coll = json.loads((out / "ledger" / "collections.json").read_text())[0]["collection"]
+  assert coll["contacts"] == CONTACTS and coll["providers"] == PROVIDERS
+  assert "leave out" not in json.loads((out / "ledger" / "catalog.json").read_text())["description"]
+
+
+def test_rows_and_collections_kept_from_an_earlier_ledger_are_redacted_too(contact_node, tmp_path):
+  """a ledger written with the contact details (by an earlier version, or with redact_contacts=False) loses them at
+  the next run, also for a node that cannot be reached and whose rows are therefore kept, not read again."""
+  out = contact_node["out"]
+  s.harvest(contact_node["registry"], out, now=T1, redact_contacts=False)
+  assert "@" in hv.read_ledger(out)[0]["item"]
+  gone = [{**contact_node["registry"][0], "url": "http://127.0.0.1:9/catalog.json"}]
+  res = s.harvest(gone, out, now=T2)
+  assert res["nodes"]["n"]["reachable"] is False and res["items"] == 1
+  row, = hv.read_ledger(out)
+  assert row["harvested"] == T1 and "@" not in row["item"] and "555" not in row["item"]
+  assert json.loads(row["item"]) == hv.without_contacts(contact_node["origin"])
+  assert row["checksum"] == hashlib.sha256(hv.canonical_item(contact_node["origin"])).hexdigest()
+  assert "@" not in (out / "ledger" / "collections.json").read_text()
+  # and with redact_contacts=False a kept row stays as it is
+  s.harvest(contact_node["registry"], tmp_path / "kept", now=T1, redact_contacts=False)
+  s.harvest(gone, tmp_path / "kept", now=T2, redact_contacts=False)
+  assert "j.carberry@example.org" in hv.read_ledger(tmp_path / "kept")[0]["item"]
+
+
+def test_a_ledger_written_before_the_review_columns_gets_them_from_its_items(tmp_path, serve):
+  item = make_item("a", **{"sdm:reviews": [s.review(ORCID, "2026-11-20", rating=3)]})
+  plain = make_item("b")
+  root = tmp_path / "node"
+  s.write_catalog(s.catalog("node", "A node"), root,
+                  {"cod": (s.collection("cod", "Cod", [item, plain], license="CC-BY-4.0"), [item, plain])})
+  url, _ = serve(root)
+  out = tmp_path / "out"
+  s.harvest([{"id": "n", "title": "N", "url": f"{url}/catalog.json", "kind": "static"}], out, now=T1)
+  path = out / "ledger" / "items.parquet"
+  pq.write_table(pq.read_table(path).drop_columns(["n_reviews", "rating_mean"]), path)   # as 0.1.0 wrote it
+  assert "n_reviews" not in hv.read_ledger(out)[0]
+  s.harvest([{"id": "n", "title": "N", "url": "http://127.0.0.1:9/catalog.json", "kind": "static"}], out, now=T2)
+  got = {k[2]: (v["harvested"], v["n_reviews"], v["rating_mean"]) for k, v in rows_of(out).items()}
+  assert got == {"a": (T1, 1, 3.0), "b": (T1, 0, None)}

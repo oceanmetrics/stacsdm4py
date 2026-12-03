@@ -10,7 +10,8 @@ Two levels:
   catalog root this is delegated to Portolan's `rashid` when it is installed; otherwise a smaller native set runs.
 
 A result carries `errors` (each with a JSON Pointer and a message) and `advice`. Advice never fails a document: it
-names recommended diagnostics, reporting and pairing metadata that are missing.
+names recommended diagnostics, reporting and pairing metadata that are missing, and an area of `sdm:areas` whose
+geometry cannot be fetched.
 """
 
 from __future__ import annotations
@@ -130,6 +131,11 @@ class ValidationResult:
 
 # ---- JSON Schema errors as issues ----
 
+NO_CONTACT = ("a STAC record is public, so a review holds no email address, telephone number or other contact "
+              "detail: name the reviewer by an ORCID iD (https://orcid.org/0000-0002-1825-0097), an OceanExpert "
+              "profile URL (https://oceanexpert.org/expert/12345) or a URL the publisher issues, and keep the "
+              "contact details out of the public record")
+
 STRUCTURAL_KEYS = {"type", "properties", "assets", "item_assets", "summaries"}
 
 
@@ -219,6 +225,12 @@ def _issues_of(e, validator, schema_key: str, stage: str) -> list[Issue]:
   if e.validator == "contains" and e.absolute_path and e.absolute_path[-1] == "stac_extensions":
     want = (e.validator_value or {}).get("const")
     return [mk(base, f"stac_extensions does not name {want}", expected=want)]
+  path = list(e.absolute_path)
+  if e.validator == "pattern" and len(path) >= 4 and path[-2] == "reviewer" and path[-4] == "sdm:reviews":
+    # the value is not repeated: it may be the contact detail the rule keeps out of public records
+    what = "holds an @" if isinstance(e.instance, str) and "@" in e.instance else "is not an http(s) URL"
+    return [mk(base, f"reviewer {path[-1]} {what}: {NO_CONTACT}",
+               fix_hint="name the reviewer by an ORCID iD or OceanExpert profile URL in reviewer.id")]
   msg = e.message if len(e.message) <= 300 else e.message[:297] + "..."
   return [mk(base, msg)]
 
@@ -551,6 +563,28 @@ def advise(doc: dict) -> list[Issue]:
   if is_item and "sdm:response_type" in props and "sdm:taxon" not in props and "sdm:taxa" not in props \
       and not by_role("taxa") and not isinstance(agg, dict):
     add(pp + "/sdm:taxon", "no sdm:taxon or sdm:taxa: say which taxon the surface predicts", "taxon")
+
+  # areas ----
+  areas = props.get("sdm:areas") if isinstance(props.get("sdm:areas"), list) else []
+  named = set()
+  for i, a in enumerate(areas):
+    if not isinstance(a, dict):
+      continue
+    where = pointer("sdm:areas", i, prefix=pp)
+    if not ("gazetteer" in a and "ids" in a) and "asset" not in a and "href" not in a:
+      add(where, "the area gives no geometry a client can fetch: give gazetteer with ids (preferred), or asset, or "
+          "href" + (" (ids without gazetteer do not say where they resolve)" if "ids" in a else
+                    " (gazetteer without ids names no area)" if "gazetteer" in a else ""), "area-geometry")
+    key = a.get("asset")
+    if isinstance(key, str):
+      named.add(key)
+      if key not in assets:
+        add(where + "/asset", f"{key!r} is not an asset key of this document", "area-asset", actual=key)
+      elif "area" not in _roles(assets[key]):
+        add(pointer("assets", key), "named by asset in sdm:areas without role area", "area-role")
+  for k in by_role("area"):
+    if k not in named:
+      add(pointer("assets", k), "role area, and no entry of sdm:areas names it in asset", "area-role")
 
   # keyed tables and deprecations ----
   for where, d in [(pp, props)] + [(pointer("assets", k), a) for k, a in assets.items()]:

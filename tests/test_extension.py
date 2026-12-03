@@ -89,6 +89,24 @@ def test_a_field_set_to_none_is_removed_and_an_unknown_field_is_refused():
     ext.apply(colour="red")
 
 
+def test_areas_and_reviews_are_typed_properties_and_rating_mean_averages_the_ratings_given():
+  from stacsdm4py import area, review
+  ext = SdmExtension.ext(new_item(), add_if_missing=True)
+  ext.apply(response_type="probability", method="gam", source_authority="Example Institute", temporal_interval="static")
+  assert ext.areas is None and ext.reviews is None and ext.rating_mean is None
+  ext.areas = [area("mask", scheme="eez", href="https://example.org/eez.parquet")]
+  ext.reviews = [review("https://orcid.org/0000-0002-1825-0097", "2026-11-20", rating=4),
+                 review("Josiah Carberry", "2026-11-21", rating=5), review("Josiah Carberry", "2026-11-22")]
+  assert ext.item.properties["sdm:areas"] == [{"roles": ["mask"], "scheme": "eez",
+                                               "href": "https://example.org/eez.parquet"}]
+  assert [r.get("rating") for r in ext.reviews] == [4, 5, None] and ext.rating_mean == 4.5
+  assert validate(ext.item.to_dict(include_self_link=False), core=False).ok
+  ext.reviews = ext.reviews[2:]
+  assert ext.rating_mean is None   # looked at, not rated
+  ext.reviews = None
+  assert "sdm:reviews" not in ext.item.properties
+
+
 def test_a_document_on_a_released_identifier_has_the_extension_and_no_other_url_counts():
   for uri, version in ((_spec.SDM_1_0_0, "1.0.0"), (SCHEMA_URI, "1.1.0")):
     item = new_item()

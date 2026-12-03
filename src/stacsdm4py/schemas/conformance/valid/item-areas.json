@@ -1,0 +1,90 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [
+    "https://oceanmetrics.io/stac-sdm/v1.1.0/schema.json"
+  ],
+  "type": "Feature",
+  "id": "item-areas",
+  "bbox": [
+    -71,
+    40,
+    -65,
+    45
+  ],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          -71,
+          40
+        ],
+        [
+          -65,
+          40
+        ],
+        [
+          -65,
+          45
+        ],
+        [
+          -71,
+          45
+        ],
+        [
+          -71,
+          40
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "datetime": "2019-01-01T00:00:00Z",
+    "sdm:response_type": "probability",
+    "sdm:method": "gam",
+    "sdm:source_authority": "Example Marine Institute",
+    "sdm:temporal_interval": "static",
+    "sdm:areas": [
+      {
+        "roles": [
+          "background",
+          "mask"
+        ],
+        "title": "Marine realms that hold at least one record",
+        "description": "Realms of Costello et al. (2017) that contain a cleaned occurrence record.",
+        "scheme": "marine_realms",
+        "gazetteer": "https://example.org/places",
+        "ids": [
+          "marine_realms:3",
+          11
+        ],
+        "href": "https://example.org/places/marine_realms.parquet",
+        "citation": "Costello et al. (2017). https://doi.org/10.1038/s41467-017-01121-2"
+      },
+      {
+        "roles": [
+          "mask"
+        ],
+        "scheme": "iucn_range",
+        "asset": "range"
+      }
+    ]
+  },
+  "links": [],
+  "assets": {
+    "data": {
+      "href": "https://example.org/sdm/surface.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "roles": [
+        "data"
+      ]
+    },
+    "range": {
+      "href": "https://example.org/sdm/range.parquet",
+      "type": "application/vnd.apache.parquet",
+      "roles": [
+        "area"
+      ]
+    }
+  }
+}

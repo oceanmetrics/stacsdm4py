@@ -18,9 +18,12 @@ def _doc(f):
   return json.loads((_spec.conformance_dir() / f["path"]).read_text())
 
 
-def test_the_manifest_lists_70_fixtures_and_the_three_bundled_schemas():
-  assert len(FIXTURES) == 70
-  assert sum(f["valid"] for f in FIXTURES) == 17 and sum(not f["valid"] for f in FIXTURES) == 53
+def test_the_manifest_lists_86_fixtures_and_the_three_bundled_schemas():
+  assert len(FIXTURES) == 86
+  assert sum(f["valid"] for f in FIXTURES) == 19 and sum(not f["valid"] for f in FIXTURES) == 67
+  # the released 1.1.0: sdm:areas and sdm:reviews have their fixtures
+  assert sum("/item-areas" in f["path"] for f in FIXTURES) == 6 and sum("/item-reviews" in f["path"]
+                                                                        for f in FIXTURES) == 10
   assert set(MANIFEST["schemas"]) == set(_spec.SCHEMAS)
   for key, s in MANIFEST["schemas"].items():
     assert _spec.identifier(key) == s["id"]
@@ -136,6 +139,22 @@ def test_the_whole_schema_agrees_with_the_explained_verdict(f):
     assert not res.ok   # the reader check beyond the schema
   else:
     assert res.ok
+
+
+@pytest.mark.parametrize("f", [f for f in FIXTURES if f["rule"] in ("reviewer-no-contact", "reviewer-id-url")],
+                         ids=lambda f: f["path"])
+def test_a_contact_detail_in_a_review_is_reported_without_repeating_it(f):
+  """regression: the default JSON Schema message quotes the value that failed, and a harvest writes the messages of
+  invalid records to a public status file. The address is the thing the rule keeps out of public records."""
+  doc = _doc(f)
+  who = doc["properties"]["sdm:reviews"][0]["reviewer"]
+  value = who[f["error_pointer"].rsplit("/", 1)[-1]]
+  assert "@" in value
+  e, = validate(doc, core=False).errors
+  assert e.rule == "pattern" and value not in e.message and "example.org" not in e.message
+  assert e.message.startswith(f"reviewer {f['error_pointer'].rsplit('/', 1)[-1]} holds an @: ")
+  assert "ORCID iD" in e.message and "OceanExpert" in e.message and "out of the public record" in e.message
+  assert e.fix_hint and value not in json.dumps(e.to_dict())
 
 
 def test_the_vendored_copy_is_the_sibling_checkout(spec_sibling):

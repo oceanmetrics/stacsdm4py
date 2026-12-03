@@ -89,7 +89,35 @@
         "gbif": 2218468
       },
       "redlist_code": "VU"
-    }
+    },
+    "sdm:areas": [
+      {
+        "roles": [
+          "mask"
+        ],
+        "title": "FAO major fishing areas where the species is recorded",
+        "description": "Suitability is kept only inside the FAO areas listed for the species.",
+        "scheme": "fao_areas",
+        "gazetteer": "https://example.org/places",
+        "ids": [
+          "fao:21",
+          "fao:27"
+        ]
+      }
+    ],
+    "sdm:reviews": [
+      {
+        "reviewer": {
+          "name": "Josiah Carberry",
+          "id": "https://orcid.org/0000-0002-1825-0097",
+          "affiliation": "Example Marine Institute"
+        },
+        "date": "2026-11-20",
+        "rating": 4,
+        "comment": "Core range is right. Suitability at the southern edge is not supported by records.",
+        "version": "7"
+      }
+    ]
   },
   "links": [
     {

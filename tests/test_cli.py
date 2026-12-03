@@ -143,6 +143,23 @@ def test_harvest_writes_a_ledger(capsys, tree, tmp_path, serve):
   assert (tmp_path / "fed" / "ledger" / "items.parquet").is_file()
 
 
+def test_harvest_leaves_contact_details_out_unless_keep_contacts_is_given(capsys, tree, tmp_path, serve):
+  coll_path = tree / "cod" / "collection.json"
+  coll = json.loads(coll_path.read_text())
+  coll["contacts"] = [{"name": "Josiah Carberry", "emails": [{"value": "j.carberry@example.org"}],
+                       "phones": [{"value": "+1 555 0100"}]}]
+  coll_path.write_text(json.dumps(coll))
+  url, _ = serve(tree)
+  registry = tmp_path / "nodes.json"
+  registry.write_text(json.dumps([{"id": "demo", "title": "Demo", "url": f"{url}/catalog.json", "kind": "static"}]))
+  code, _, _ = run(capsys, "harvest", registry, tmp_path / "fed")
+  held = json.loads((tmp_path / "fed" / "ledger" / "collections.json").read_text())[0]["collection"]
+  assert code == 0 and held["contacts"] == [{"name": "Josiah Carberry"}]
+  code, _, _ = run(capsys, "harvest", registry, tmp_path / "kept", "--keep-contacts")
+  held = json.loads((tmp_path / "kept" / "ledger" / "collections.json").read_text())[0]["collection"]
+  assert code == 0 and held["contacts"] == coll["contacts"]
+
+
 def test_odmap_draft_and_check(capsys, tree, tmp_path):
   item = tree / "cod" / "items" / "a.json"
   code, out, _ = run(capsys, "odmap", "draft", item, "--objective", "mapping", "-o", tmp_path / "odmap.csv")

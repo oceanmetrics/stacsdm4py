@@ -5,8 +5,11 @@ Species distribution models as [STAC](https://stacspec.org), with the
 cloud-optimized file, assemble Items, Collections and Catalogs, validate them, publish them, and harvest a federation
 of such catalogs into one ledger.
 
-Status: 0.1.0, not on PyPI. The R twin is `stacsdm4r`; both follow the same specification (bundled here: 1.0.0 and
-1.1.0) and are tested against its conformance fixtures.
+> **Experimental.** This package is at 0.2.0 and still changing: function names, arguments and outputs may change
+> from one version to the next without a deprecation period. It is not on PyPI; install it from a checkout (below).
+
+The R twin is `stacsdm4r`; both follow the same specification (bundled here: 1.0.0 and the released 1.1.0) and are
+tested against its conformance fixtures.
 
 ## Install
 
@@ -148,6 +151,53 @@ with one. A table that also holds the uncertainty is listed once per column, as 
 `href`, an asset each. `validate()` advises when a table asset has no `sdm:value_column`, when a `ci_lower`, `ci_upper`
 or `quantile` asset has no `sdm:uncertainty_level`, and when a level is given for a type it does not apply to.
 
+### Areas and expert reviews
+
+`sdm:areas` says where a model was allowed to look and to predict: the area its background points were drawn from
+(role `background`) and the area its surface is kept in (role `mask`), named by gazetteer identifiers where there are
+any, else by an asset with role `area` or an `href`. `sdm:reviews` records that someone who knows the taxon looked at
+the map: who, when, 1 to 5 stars, a comment, and the version reviewed.
+
+```python
+import datetime
+
+block = sdm.describe(
+  "probability", "gam", "Example Marine Institute", taxon="Gadus morhua",
+  areas=sdm.area(["background", "mask"], title="Marine realms that hold at least one record",
+                 scheme="marine_realms", gazetteer="https://example.org/places",
+                 ids=["marine_realms:3", "marine_realms:11"]),
+  reviews=[sdm.review(sdm.reviewer("Josiah Carberry", id="https://orcid.org/0000-0002-1825-0097",
+                                   affiliation="Example Marine Institute"),
+                      datetime.date(2026, 11, 20), rating=4, comment="Core range is right.", version="7")])
+print(block["sdm:areas"][0]["roles"], block["sdm:reviews"][0]["date"], block["sdm:reviews"][0]["rating"])
+#> ['background', 'mask'] 2026-11-20 4
+
+# later, on the Item built above: one more review (a reviewer known by a URL the publisher issues), one more area
+sdm.add_review(item, sdm.review("https://example.org/reviewers/r-0042", "2026-12-01", rating=5))
+sdm.add_area(item, sdm.area("mask", scheme="iucn_range", asset="range"))
+print([a.message for a in sdm.validate(item).advice if a.rule.startswith("area")])
+#> ["'range' is not an asset key of this document"]
+item["assets"]["range"] = {"href": "https://example.org/sdm/range.parquet", "roles": ["area"],
+                           "type": "application/vnd.apache.parquet"}
+print(sdm.validate(item).ok, [a.rule for a in sdm.validate(item).advice if a.rule.startswith("area")])
+#> True []
+```
+
+A STAC record is public, so a review holds no contact detail. The specification's schema rejects an `@` in a
+reviewer's `name`, `id` and `affiliation`, and `review()` refuses it where it is given:
+
+```python
+try:
+  sdm.review("j.carberry@example.org", rating=4)
+except ValueError as e:
+  print(e)
+#> reviewer name holds an @: a STAC record is public, so a review holds no email address, telephone number or other contact detail: name the reviewer by an ORCID iD (https://orcid.org/0000-0002-1825-0097), an OceanExpert profile URL (https://oceanexpert.org/expert/12345) or a URL the publisher issues, and keep the contact details out of the public record
+```
+
+`review()` writes its `date` as `YYYY-MM-DD` (from a `datetime.date`, a `datetime` or text; today by default) and
+takes `rating` as a whole number from 1 to 5. `validate()` advises when an area gives no geometry a client can fetch
+(neither `gazetteer` with `ids`, nor `asset`, nor `href`) and when its `asset` is not an asset of the document.
+
 ## Validate
 
 `validate(obj_or_path, level="valid")` takes a dict, a pystac object, JSON text, a path, a URL, or a catalog folder,
@@ -176,9 +226,11 @@ print(res.ok, [(e.pointer, e.message) for e in res.errors])
   valid COG, a Parquet footer reads and holds the declared columns and spatial key, `file:size` and `file:checksum`
   match. For a catalog folder these checks go to [rashid](https://pypi.org/project/rashid/) when it is installed
   (its rule ids, pointers and fix hints are kept), else to the native set.
-- Advice is never an error: predictors, evaluation on held-out data, diagnostics, uncertainty pairing, a reporting
-  protocol, checksums.
-- The test suite asserts every verdict of the specification's `conformance/manifest.json` (70 fixtures), including
+- Advice is never an error: predictors, evaluation on held-out data, diagnostics, uncertainty pairing, the geometry
+  of an area, a reporting protocol, checksums.
+- An email address in a review is an error, and its message does not repeat the address: the messages of invalid
+  records end up in a harvester's public status file.
+- The test suite asserts every verdict of the specification's `conformance/manifest.json` (86 fixtures), including
   the JSON Pointer of each failure.
 
 ## Publish
@@ -225,11 +277,34 @@ print(res["nodes"]["atlas"]["counts"])     # {'valid': ..., 'conformant': 0, 'in
 ```
 
 `nodes.json` is `[{"id", "title", "url", "kind": "static" | "api", "contact", "added"}]`. Under `federation/ledger/`:
-`items.parquet` (one row per valid Item: node, collection, id, canonical URL, harvested, level, checksum, the four
-core `sdm:` fields, bbox, datetimes, the Item as JSON), `collections.json`, `nodes-status.json` (per node: last seen,
+`items.parquet` (one row per valid Item, columns below), `collections.json`, `nodes-status.json` (per node: last seen,
 ETag, counts by level, distinct errors with counts) and `catalog.json` (a STAC Catalog with a child link to each
 node). A Collection's item index is read when it has one, else its `item` links (or an API's `/items` pages). A record
 gone at its origin is kept 30 days as `deprecated`, then dropped; an unreachable node is flagged and its rows kept.
+
+| Column of `items.parquet` | Type | Holds |
+|---|---|---|
+| `node`, `collection`, `id` | string | where the Item is listed |
+| `canonical` | string | its URL at the origin |
+| `harvested` | string | when it was last read (RFC 3339) |
+| `level` | string | `valid` or `conformant` |
+| `checksum` | string | sha256 of the canonical JSON of the Item as it is at its origin |
+| `sdm:response_type`, `sdm:method`, `sdm:source_authority`, `sdm:temporal_interval` | string | the four required fields |
+| `n_reviews` | int32 | the number of `sdm:reviews` (0 when none) |
+| `rating_mean` | double | the mean of their ratings; null when no review holds a rating |
+| `bbox` | list of double | |
+| `datetime`, `start_datetime`, `end_datetime` | string | |
+| `deprecated`, `deprecated_since` | bool, string | gone at its origin, and since when |
+| `item` | string | the Item as JSON |
+
+The ledger does not republish contact details. The copies it holds, the `item` column and the Collections of
+`collections.json`, leave out `emails` and `phones` of every entry of `contacts` (the contacts extension, on a
+Collection or in an Item's `properties`), any `email` or `phone` key of an entry of `providers`, and a `mailto:` or
+`tel:` link of either; names, organisations, roles and web links stay, and rows and Collections kept from an earlier
+run are treated the same. `checksum` is still that of the Item at its origin, so it verifies the document at
+`canonical`, not a redacted copy in `item`. `harvest(..., redact_contacts=False)` (`stacsdm harvest --keep-contacts`)
+keeps the documents as the nodes serve them. Postal addresses and free text are not looked into, and the state cache
+beside the ledger holds the documents as served.
 
 ## Command line
 
@@ -240,7 +315,7 @@ stacsdm item surface.tif --response-type probability --method gam \
   --source-authority "Example Marine Institute" --datetime 2019-01-01T00:00:00Z -o item.json
 stacsdm publish ./catalog s3://bucket/sdm --base-url https://example.org/sdm
 stacsdm publish ./catalog/cod hosted
-stacsdm harvest nodes.json ./federation
+stacsdm harvest nodes.json ./federation          # --keep-contacts keeps emails and phones in the ledger's copies
 stacsdm odmap draft item.json --objective mapping -o odmap.csv
 stacsdm odmap check odmap.csv
 ```
@@ -255,6 +330,8 @@ obj = pystac.Item.from_dict(item, migrate=False)
 ext = SdmExtension.ext(obj)
 print(ext.response_type, ext.taxon["scientific_name"], ext.predictor_names)
 #> probability Gadus morhua ['depth', 'sst']
+print(len(ext.reviews), ext.rating_mean, [a["roles"] for a in ext.areas])
+#> 1 5.0 [['mask']]
 ext.apply(method_detail="thin plate splines, k=5")
 ```
 

@@ -93,7 +93,7 @@ def _publish(a) -> int:
 def _harvest(a) -> int:
   from .harvest import harvest
   out = harvest(a.nodes_json, a.out_dir, a.state, max_items_per_collection=a.max_items_per_collection,
-                level=a.level, network=a.network)
+                level=a.level, network=a.network, redact_contacts=not a.keep_contacts)
   _print(out)
   return 0
 
@@ -195,6 +195,8 @@ def parser() -> argparse.ArgumentParser:
   h.add_argument("--max-items-per-collection", type=int)
   h.add_argument("--level", choices=["valid", "conformant"], default="valid")
   h.add_argument("--network", action="store_true", help="fetch STAC schemas that are not bundled")
+  h.add_argument("--keep-contacts", action="store_true",
+                 help="keep the emails and phones of contacts and providers in the ledger's copies (default: left out)")
   h.set_defaults(fn=_harvest)
 
   o = sub.add_parser("odmap", help="check an ODMAP protocol, or draft one from an Item")

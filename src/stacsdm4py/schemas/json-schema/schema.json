@@ -184,6 +184,8 @@
         {"required": ["sdm:taxa"]},
         {"required": ["sdm:aggregation"]},
         {"required": ["sdm:evaluation"]},
+        {"required": ["sdm:areas"]},
+        {"required": ["sdm:reviews"]},
         {"required": ["sdm:diagnostic"]},
         {"required": ["sdm:predictor"]},
         {"required": ["sdm:uncertainty_type"]},
@@ -389,6 +391,22 @@
           },
           "additionalProperties": false
         },
+        "sdm:areas": {
+          "type": "array",
+          "$comment": "Areas that limit the model: where background or pseudo-absence points were drawn, and where the predicted surface was constrained (masked).",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/area"
+          }
+        },
+        "sdm:reviews": {
+          "type": "array",
+          "$comment": "Expert reviews of the surface: who looked at it, when, a rating and a comment. The record is public, so a reviewer is named by a persistent identifier, never by a contact detail.",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/review"
+          }
+        },
         "sdm:diagnostic": {
           "type": "string",
           "$comment": "Asset-level. Kind of model diagnostic an asset with role 'diagnostic' holds (open vocabulary). Recommended: response_curve, variable_importance, roc, precision_recall, calibration, residuals, spatial_cv, bundle.",
@@ -485,6 +503,123 @@
           "sdm:taxa"
         ]
       }
+    },
+    "area": {
+      "type": "object",
+      "$comment": "Area Object, an entry of sdm:areas.",
+      "required": [
+        "roles"
+      ],
+      "properties": {
+        "roles": {
+          "type": "array",
+          "$comment": "What the area was used for (open vocabulary). Recommended: background (background or pseudo-absence points were drawn inside it), mask (the predicted surface is kept only inside it).",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "$comment": "How the area was chosen or made, e.g. the regions that hold at least one record, or a buffer distance."
+        },
+        "scheme": {
+          "type": "string",
+          "$comment": "The set of areas it comes from (open vocabulary). Recommended: marine_realms, fao_areas, iucn_range, worms_distribution, eez, lme, meow, buffer, convex_hull.",
+          "minLength": 1
+        },
+        "gazetteer": {
+          "type": "string",
+          "$comment": "URL of the gazetteer in which ids resolve to geometries.",
+          "minLength": 1
+        },
+        "ids": {
+          "type": "array",
+          "$comment": "Identifiers of the areas within the gazetteer.",
+          "minItems": 1,
+          "items": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          }
+        },
+        "asset": {
+          "type": "string",
+          "$comment": "Key of an asset in the same Item or Collection (role area) that holds the geometry.",
+          "minLength": 1
+        },
+        "href": {
+          "type": "string",
+          "$comment": "URL of the geometry or of the dataset it was taken from.",
+          "minLength": 1
+        },
+        "citation": {
+          "type": "string",
+          "$comment": "Reference for the set of areas, with its DOI where there is one.",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "review": {
+      "type": "object",
+      "$comment": "Review Object, an entry of sdm:reviews.",
+      "required": [
+        "reviewer",
+        "date"
+      ],
+      "properties": {
+        "reviewer": {
+          "type": "object",
+          "$comment": "Who reviewed. No contact details: the record is public. The publisher keeps them and reaches the reviewer through id.",
+          "minProperties": 1,
+          "properties": {
+            "name": {
+              "type": "string",
+              "$comment": "Name as the reviewer wants it shown. Not an email address.",
+              "minLength": 1,
+              "pattern": "^[^@]*$"
+            },
+            "id": {
+              "type": "string",
+              "$comment": "Persistent identifier of the reviewer as an http(s) URL without user information: an ORCID iD, an OceanExpert profile, or a URL the publisher issues.",
+              "pattern": "^https?://[^@\\s]+$"
+            },
+            "affiliation": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^@]*$"
+            }
+          },
+          "additionalProperties": false
+        },
+        "date": {
+          "type": "string",
+          "$comment": "Day of the review as YYYY-MM-DD, or an RFC 3339 date-time.",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}(T.+)?$"
+        },
+        "rating": {
+          "type": "integer",
+          "$comment": "Stars from 1 (does not match what the reviewer knows of the distribution) to 5 (matches it).",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "comment": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string",
+          "$comment": "The version of the Item that was reviewed (its version field of the version extension).",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
     },
     "taxon": {
       "type": "object",

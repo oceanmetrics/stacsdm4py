@@ -1,3 +1,31 @@
+# stacsdm4py 0.2.0
+
+The released stac-sdm 1.1.0 (bundled, with its 86 conformance fixtures), which adds `sdm:areas` and `sdm:reviews`.
+The package is experimental: its API may still change between versions.
+
+- New builders `area()` (an Area Object: `roles`, `title`, `description`, `scheme`, `gazetteer`, `ids`, `asset`,
+  `href`, `citation`), `reviewer()` and `review()` (a Review Object: `reviewer`, `date`, `rating`, `comment`,
+  `version`). `review()` writes `date` as `YYYY-MM-DD` (a `datetime.date`, a `datetime` or text; today by default),
+  takes `rating` as a whole number from 1 to 5, and refuses an `@` in a reviewer's name, id or affiliation and an id
+  that is not an http(s) URL, saying to use an ORCID iD or OceanExpert profile URL: a STAC record is public.
+- `describe(areas=, reviews=)` take one object or a list. `add_area(item, area)` and `add_review(item, review)`
+  append to an Item or Collection, a dict or a pystac object.
+- `SdmExtension` has the properties `areas` and `reviews`, and `rating_mean`.
+- `validate()` advises when an area gives no geometry a client can fetch (neither `gazetteer` with `ids`, nor
+  `asset`, nor `href`), when its `asset` is not an asset of the document or has no role `area`, and when an asset
+  with role `area` is named by no area. The error for a contact detail in a review no longer repeats the value.
+- `odmap_draft()` follows the changed crosswalk: background data (`d_bio_11`) is answered by the areas with role
+  `background`, post-processing (`p_output_2`) by those with role `mask`, expert judgement (`a_plausibility_2`,
+  now a direct match) by the reviews. `from_odmap()` is unchanged: prose does not make a Review or Area Object.
+- `harvest()`: `items.parquet` gains the columns `n_reviews` (int32, 0 when none) and `rating_mean` (double, null
+  when no review holds a rating), after the four `sdm:` columns. A ledger written by 0.1.0 gets them at the next run.
+- `harvest()` no longer republishes contact details: with the new `redact_contacts=True` (the default; `stacsdm
+  harvest --keep-contacts` turns it off) the `item` column and `collections.json` leave out `emails` and `phones` of
+  `contacts` entries, `email` and `phone` of `providers` entries, and `mailto:` and `tel:` links of either, also in
+  rows and Collections kept from an earlier run. `checksum` stays the sha256 of the Item as it is at its origin, so
+  it no longer always matches the `item` column. `without_contacts()` in `stacsdm4py.harvest` does the same for one
+  document.
+
 # stacsdm4py 0.1.0
 
 First version. Tooling for the `stac-sdm` STAC extension, versions 1.0.0 and 1.1.0 (bundled).

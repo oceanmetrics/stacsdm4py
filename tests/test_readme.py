@@ -15,7 +15,7 @@ def blocks():
 
 def test_the_readme_has_examples_and_says_which_are_not_run():
   found = blocks()
-  assert len(found) >= 8 and sum(b.startswith("# not run:") for b in found) == 2
+  assert len(found) >= 10 and sum(b.startswith("# not run:") for b in found) == 2
 
 
 def test_every_readme_example_runs_and_prints_what_the_readme_shows(tmp_path, monkeypatch):

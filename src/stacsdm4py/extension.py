@@ -86,6 +86,32 @@ class Evaluation(TypedDict, total=False):
   notes: str
 
 
+class Area(TypedDict, total=False):
+  roles: list[str]
+  title: str
+  description: str
+  scheme: str
+  gazetteer: str
+  ids: list[Union[str, int]]
+  asset: str
+  href: str
+  citation: str
+
+
+class Reviewer(TypedDict, total=False):
+  name: str
+  id: str
+  affiliation: str
+
+
+class Review(TypedDict, total=False):
+  reviewer: Reviewer
+  date: str
+  rating: int
+  comment: str
+  version: str
+
+
 class SpatialKey(TypedDict, total=False):
   column: str
   scheme: str
@@ -129,6 +155,8 @@ FIELDS: dict[str, str] = {
   "taxa": "the taxa behind a multi-taxon surface (not together with taxon)",
   "aggregation": "how a multi-taxon value was formed from per-taxon surfaces",
   "evaluation": "summary of model evaluation: metrics and notes",
+  "areas": "areas that limit the model: where background was sampled (background), where the output is kept (mask)",
+  "reviews": "expert reviews of the surface: reviewer, date, rating 1-5, comment, version; no contact details",
   "sql_template": "parameterized query that retrieves the surface from a backing store",
   "uncertainty_type": "asset: statistic held by an asset with role uncertainty",
   "uncertainty_level": "asset: level of an interval bound (ci_lower, ci_upper) or probability of a quantile, 0-1",
@@ -164,6 +192,8 @@ class SdmExtension(Generic[T], PropertiesExtension, ExtensionManagementMixin[Uni
   taxa = _Field[list[Taxon]]("taxa", FIELDS["taxa"])
   aggregation = _Field[Aggregation]("aggregation", FIELDS["aggregation"])
   evaluation = _Field[Evaluation]("evaluation", FIELDS["evaluation"])
+  areas = _Field[list[Area]]("areas", FIELDS["areas"])
+  reviews = _Field[list[Review]]("reviews", FIELDS["reviews"])
   sql_template = _Field[str]("sql_template", FIELDS["sql_template"])
   uncertainty_type = _Field[str]("uncertainty_type", FIELDS["uncertainty_type"])
   uncertainty_level = _Field[float]("uncertainty_level", FIELDS["uncertainty_level"])
@@ -191,6 +221,12 @@ class SdmExtension(Generic[T], PropertiesExtension, ExtensionManagementMixin[Uni
   def predictor_names(self) -> list[str]:
     """the names in `sdm:predictors`, whether an entry is a Predictor Object or a plain name."""
     return [p if isinstance(p, str) else p["name"] for p in self.predictors or []]
+
+  @property
+  def rating_mean(self) -> float | None:
+    """the mean of the ratings in `sdm:reviews`, None when no review holds one."""
+    stars = [r["rating"] for r in self.reviews or [] if isinstance(r.get("rating"), int)]
+    return sum(stars) / len(stars) if stars else None
 
   @classmethod
   def get_schema_uri(cls) -> str:

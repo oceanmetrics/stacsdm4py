@@ -245,6 +245,20 @@ def change(fn):
   (lambda i: i["assets"]["data"].update({"type": "application/vnd.apache.parquet", "sdm:value_column": "p",
                                          "table:columns": [{"name": "cell"}, {"name": "prob"}]}),
    [("value-column-name", "/assets/data/sdm:value_column")]),
+  # the areas that limit the model (1.1.0): a geometry a client can fetch, and an asset that is there
+  (lambda i: i["properties"].update({"sdm:areas": [{"roles": ["mask"], "scheme": "eez"}]}),
+   [("area-geometry", "/properties/sdm:areas/0")]),
+  (lambda i: i["properties"].update({"sdm:areas": [
+    {"roles": ["mask"], "href": "https://example.org/eez.parquet"},
+    {"roles": ["background"], "ids": ["fao:27"]}]}), [("area-geometry", "/properties/sdm:areas/1")]),
+  (lambda i: i["properties"].update({"sdm:areas": [{"roles": ["mask"], "gazetteer": "https://example.org/places"}]}),
+   [("area-geometry", "/properties/sdm:areas/0")]),
+  (lambda i: i["properties"].update({"sdm:areas": [{"roles": ["mask"], "asset": "range"}]}),
+   [("area-asset", "/properties/sdm:areas/0/asset")]),
+  (lambda i: i["properties"].update({"sdm:areas": [{"roles": ["mask"], "asset": "sst"}]}),
+   [("area-role", "/assets/sst")]),
+  (lambda i: i["assets"].update(range={"href": "https://example.org/range.parquet", "roles": ["area"]}),
+   [("area-role", "/assets/range")]),
   (lambda i: i["assets"]["odmap"].pop("sdm:report_standard"), [("report-standard", "/assets/odmap")]),
   (lambda i: i["assets"].pop("odmap"), [("report", "/assets")]),
   (lambda i: i["assets"]["se"].pop("file:checksum"), [("checksum", "/assets")]),
@@ -261,6 +275,14 @@ def test_each_recommendation_not_followed_is_one_piece_of_advice_at_its_pointer(
   lambda i: i["assets"]["data"].update({"type": "application/vnd.apache.parquet", "sdm:value_column": "prob",
                                         "table:columns": [{"name": "cell"}, {"name": "prob"}]}),
   lambda i: i["assets"]["data"].update({"type": "application/vnd.apache.parquet", "sdm:value_column": "prob"}),
+  # an area is named by gazetteer identifiers, by an asset with role area, or by an href; reviews ask for nothing
+  lambda i: i["properties"].update({"sdm:areas": [
+    {"roles": ["background", "mask"], "gazetteer": "https://example.org/places", "ids": ["fao:27", 21]}]}),
+  lambda i: (i["properties"].update({"sdm:areas": [{"roles": ["mask"], "asset": "range"}]}),
+             i["assets"].update(range={"href": "https://example.org/range.parquet", "roles": ["area"]})),
+  lambda i: i["properties"].update({"sdm:areas": [{"roles": ["mask"], "href": "https://example.org/eez.parquet"}]}),
+  lambda i: i["properties"].update({"sdm:reviews": [{"reviewer": {"id": "https://orcid.org/0000-0002-1825-0097"},
+                                                     "date": "2026-11-20"}]}),
   # a raster has bands, not a value column; a table that is not data (the item index, a taxa list) is not asked
   lambda i: i["assets"]["data"].update({"type": "image/tiff; application=geotiff; profile=cloud-optimized"}),
   lambda i: i["assets"].update(taxa={"href": "https://example.org/taxa.parquet", "roles": ["taxa"],
@@ -283,6 +305,37 @@ def test_the_specifications_own_fixtures_for_the_two_fields_get_none_of_this_adv
     res = validate(json.loads((_spec.conformance_dir() / name).read_text()), core=False)
     assert res.ok and not {"value-column", "value-column-name", "uncertainty-level", "uncertainty-level-type"} & set(
       rules(res)), (name, res.summary())
+
+
+def test_the_advice_on_an_area_says_what_is_missing_and_the_specifications_fixtures_get_none():
+  item = full_item()
+  item["properties"]["sdm:areas"] = [{"roles": ["mask"], "scheme": "eez"}, {"roles": ["mask"], "ids": [3]},
+                                     {"roles": ["mask"], "asset": "nope"}]
+  res = validate(item, core=False)
+  assert res.ok
+  a, b, c = res.advice
+  assert a.message == ("the area gives no geometry a client can fetch: give gazetteer with ids (preferred), or asset, "
+                       "or href")
+  assert b.message.endswith("(ids without gazetteer do not say where they resolve)")
+  assert (c.rule, c.message, c.actual) == ("area-asset", "'nope' is not an asset key of this document", "nope")
+  for name in ("valid/item-areas.json", "valid/item-reviews.json"):
+    res = validate(json.loads((_spec.conformance_dir() / name).read_text()), core=False)
+    assert res.ok and not {"area-geometry", "area-asset", "area-role"} & set(rules(res)), (name, res.summary())
+  am = validate(json.loads((_spec.examples_dir() / "item-am-static.json").read_text()), core=False)
+  assert am.ok and not {"area-geometry", "area-asset", "area-role"} & set(rules(am))
+
+
+def test_the_areas_of_a_collection_are_advised_against_the_collections_own_assets():
+  coll = {"type": "Collection", "stac_version": "1.1.0", "stac_extensions": [_spec.SDM_1_1_0], "id": "c",
+          "description": "d", "license": "CC-BY-4.0", "links": [],
+          "extent": {"spatial": {"bbox": [[-10, 40, 0, 50]]}, "temporal": {"interval": [[None, None]]}},
+          **SDM, "sdm:areas": [{"roles": ["mask"], "asset": "range"}, {"roles": ["background"]}],
+          "assets": {"range": {"href": "https://example.org/range.parquet", "roles": ["area"]}}}
+  res = validate(coll, core=False)
+  assert res.ok and [(a.rule, a.pointer) for a in res.advice if a.rule.startswith("area")] == [
+    ("area-geometry", "/sdm:areas/1")]
+  del coll["assets"]
+  assert ("area-asset", "/sdm:areas/0/asset") in [(a.rule, a.pointer) for a in validate(coll, core=False).advice]
 
 
 def test_advice_for_multi_taxon_surfaces_and_a_describedby_link():

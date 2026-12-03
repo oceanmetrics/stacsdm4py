@@ -187,13 +187,29 @@ def _text(v: Any) -> str:
     return str(v)
   if isinstance(v, Mapping) and "scientific_name" in v:
     return v["scientific_name"] + (f" ({v['common_name']})" if v.get("common_name") else "")
+  if isinstance(v, Mapping) and isinstance(v.get("reviewer"), Mapping):   # a review
+    who = v["reviewer"]
+    by = ", ".join(str(who[k]) for k in ("name", "affiliation") if who.get(k))
+    by = f"{by} ({who['id']})" if by and who.get("id") else by or str(who.get("id") or "a reviewer")
+    head = ", ".join(x for x in ((f"{v['rating']}/5" if "rating" in v else "reviewed") + f" by {by}",
+                                 str(v["date"]) if v.get("date") else None,
+                                 f"version {v['version']}" if v.get("version") else None) if x)
+    return head + (f": {v['comment']}" if v.get("comment") else "")
+  if isinstance(v, Mapping) and isinstance(v.get("roles"), list):         # an area
+    where = [f"{v['gazetteer']}: {_text(v['ids'])}" if v.get("gazetteer") and v.get("ids") else None,
+             f"asset {v['asset']}" if v.get("asset") else None, v.get("href")]
+    detail = "; ".join(str(x) for x in [f"scheme {v['scheme']}" if v.get("scheme") and v.get("title") else None,
+                                        *where, v.get("description"), v.get("citation")] if x)
+    return (v.get("title") or v.get("scheme") or "area") + f" [{', '.join(map(str, v['roles']))}]" \
+      + (f" ({detail})" if detail else "")
   if isinstance(v, Mapping) and "name" in v and "value" in v:   # an evaluation metric
     extra = ", ".join(f"{k} {v[k]}" for k in ("partition", "threshold") if k in v)
     return f"{v['name']} = {v['value']}" + (f" ({extra})" if extra else "")
   if isinstance(v, Mapping) and "value" in v:                   # an importance
     return f"{v['value']}" + (f" ({v['metric']})" if v.get("metric") else "")
   if isinstance(v, (list, tuple)):
-    return ", ".join(_text(x) for x in v if x is not None)
+    own_line = any(isinstance(x, Mapping) and ("reviewer" in x or "roles" in x) for x in v)   # they hold commas
+    return (" | " if own_line else ", ").join(_text(x) for x in v if x is not None)
   return json.dumps(v, ensure_ascii=False)
 
 
@@ -218,7 +234,8 @@ def _walk(value: Any, path: str) -> list[Any]:
 
 def _sdm_term(term: str, props: Mapping[str, Any], assets: Mapping[str, Any]) -> list[str]:
   """the text an `sdm` cell of the crosswalk yields for a document: `sdm:taxon.authorities`, `sdm:predictors[].name,
-  .title`, `sdm:evaluation.metrics[] with partition train`, `sdm:diagnostic response_curve with sdm:predictor`."""
+  .title`, `sdm:evaluation.metrics[] with partition train`, `sdm:areas with role background`, `sdm:reviews`,
+  `sdm:diagnostic response_curve with sdm:predictor`."""
   m = re.match(r"^(sdm:[a-z_0-9]+)((?:\[\])?(?:\.[a-z_]+(?:\[\])?)*)(.*)$", term.strip())
   if not m:
     return []
@@ -228,10 +245,14 @@ def _sdm_term(term: str, props: Mapping[str, Any], assets: Mapping[str, Any]) ->
     paths = [path] + ["[]" * path.startswith("[]") + s.strip() for s in re.findall(r",\s*(\.[a-z_]+)", rest)]
     part = re.search(r"with partition ([a-z_ ]+?)(?: or ([a-z_]+))?$", rest)
     wanted = {p for p in (part.groups() if part else ()) if p}
+    role = re.search(r"with role ([a-z_]+)$", rest)
     for p in paths:
       vals = _walk({key: props[key]}, key + p)
       if wanted:
         vals = [v for v in vals if isinstance(v, Mapping) and v.get("partition") in wanted]
+      if role:   # the entries of the array (sdm:areas) that have the role
+        vals = [v for l in vals for v in (l if isinstance(l, list) else [l])
+                if isinstance(v, Mapping) and role.group(1) in (v.get("roles") or [])]
       if vals:
         out.append(f"{key}{p}: {_text(vals)}")
   # asset-level fields: the assets that carry the field (with the value the cell names, when it names one)

@@ -1,6 +1,6 @@
 [project]
 name = "stacsdm4py"
-version = "0.1.0"
+version = "0.2.0"
 description = "Describe, convert, assemble, validate, publish and harvest species distribution models as STAC with the sdm extension"
 readme = "README.md"
 license = "MIT"

@@ -314,6 +314,26 @@ def test_without_stac_geoparquet_the_index_is_written_and_read_with_pyarrow_alon
   assert back == unified
 
 
+@pytest.mark.parametrize("engine", ["pyarrow", "stac-geoparquet"])
+def test_items_with_areas_and_reviews_are_indexed_and_read_back_as_valid_items(tmp_path, engine):
+  """`ids` of an area mixes text and whole numbers and a review may lack every optional key: one Arrow type per
+  column all the same (numbers among text become text, in the index only)."""
+  items = [json.loads((_spec.conformance_dir() / "valid" / n).read_text()) for n in ("item-areas.json",
+                                                                                     "item-reviews.json")]
+  assert items[0]["properties"]["sdm:areas"][0]["ids"] == ["marine_realms:3", 11]
+  s.write_collection(s.collection("c", "Areas and reviews", items, license="CC-BY-4.0"), items, tmp_path, index=False,
+                     file_info=False)
+  out = s.write_item_index(tmp_path, engine=engine)
+  assert out["items"] == 2 and out["json_columns"] == [] and out["unified"] == ["sdm:areas"]
+  back = {it["id"]: it for it in s.read_item_index(out["path"])}
+  assert all(validate(it, core=False).ok for it in back.values())
+  assert back["item-areas"]["properties"]["sdm:areas"][0]["ids"] == ["marine_realms:3", "11"]
+  assert back["item-areas"]["properties"]["sdm:areas"][1] == {"roles": ["mask"], "scheme": "iucn_range",
+                                                              "asset": "range"}
+  assert back["item-reviews"]["properties"]["sdm:reviews"] == items[1]["properties"]["sdm:reviews"]
+  assert "sdm:reviews" not in back["item-areas"]["properties"]
+
+
 def test_unify_items_promotes_plain_predictor_names_and_leaves_agreeing_items_alone():
   a, b = two_items()
   same, changed = assemble.unify_items([a, b])
