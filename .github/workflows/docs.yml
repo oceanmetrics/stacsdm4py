@@ -1,0 +1,34 @@
+# the documentation site: built on every push and pull request, deployed from main to the gh-pages branch, which
+# GitHub Pages serves at https://oceanmetrics.io/stacsdm4py/
+name: docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # mkdocs gh-deploy pushes the built site to gh-pages
+    env:
+      NO_MKDOCS_2_WARNING: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951   # v10.4.2
+      - name: Install the docs group
+        run: uv sync --group docs --no-dev --locked
+      - name: Build
+        run: uv run --no-sync mkdocs build --strict
+      - name: Deploy to gh-pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          uv run --no-sync mkdocs gh-deploy --force --strict

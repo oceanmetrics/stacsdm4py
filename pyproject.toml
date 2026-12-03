@@ -36,6 +36,11 @@ harvest = ["pyarrow>=17"]
 rashid = ["rashid-core[data]>=0.5.1; python_version >= '3.11'"]
 all = ["stacsdm4py[convert,publish,harvest]"]
 
+[project.urls]
+Homepage = "https://oceanmetrics.io/stacsdm4py/"
+Documentation = "https://oceanmetrics.io/stacsdm4py/"
+Repository = "https://github.com/oceanmetrics/stacsdm4py"
+
 [project.scripts]
 stacsdm = "stacsdm4py.cli:main"
 
@@ -45,6 +50,13 @@ dev = [
   "stacsdm4py[all]",
   "stac-geoparquet>=0.7",
   "stacsdm4py[rashid]",
+]
+docs = [
+  "mkdocs>=1.6,<2",
+  "mkdocs-material>=9.6,<10",
+  "mkdocstrings[python]>=0.30",
+  "mkdocs-include-markdown-plugin>=7",
+  "ruff>=0.6",
 ]
 
 [build-system]

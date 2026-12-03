@@ -115,7 +115,9 @@ def item_from_raster(path: str | Path, sdm: Mapping[str, Any], *, id: str | None
     sdm: the `sdm:` block of the Item's properties (`describe(...)`).
     id: the Item id (default: the file stem).
     href: the asset href to write (default `./<file name>`: the file sits beside the Item JSON).
-    datetime, start_datetime, end_datetime: the observation window of core STAC; one instant or both ends.
+    datetime: the instant of core STAC `datetime`; give it, or both ends of the observation window below.
+    start_datetime: the start of the observation window of core STAC (with `end_datetime`).
+    end_datetime: the end of the observation window.
     web_mercator: the EPSG:3857 copy to add as asset `<asset_key>_3857` with roles data + visual: its path, or True
       for `<stem>_3857.tif` beside `path` (what `to_cog` writes).
     asset_sdm: `sdm:` fields of the asset itself (`describe_asset(...)`).

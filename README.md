@@ -1,20 +1,24 @@
 # stacsdm4py
 
+Documentation: <https://oceanmetrics.io/stacsdm4py/> (guides for each layer, the command line, the API reference).
+
+<!-- intro -->
 Species distribution models as [STAC](https://stacspec.org), with the
-[`stac-sdm`](https://github.com/oceanmetrics/stac-sdm) extension (`sdm:`): describe a model output, convert it to a
+[`stac-sdm`](https://oceanmetrics.io/stac-sdm/) extension (`sdm:`): describe a model output, convert it to a
 cloud-optimized file, assemble Items, Collections and Catalogs, validate them, publish them, and harvest a federation
 of such catalogs into one ledger.
 
 > **Experimental.** This package is at 0.2.0 and still changing: function names, arguments and outputs may change
-> from one version to the next without a deprecation period. It is not on PyPI; install it from a checkout (below).
+> from one version to the next without a deprecation period. It is not on PyPI; install it from GitHub (below).
 
-The R twin is `stacsdm4r`; both follow the same specification (bundled here: 1.0.0 and the released 1.1.0) and are
-tested against its conformance fixtures.
+The R twin is [`stacsdm4r`](https://oceanmetrics.io/stacsdm4r/); both follow the same specification (bundled here:
+1.0.0 and the released 1.1.0) and are tested against its conformance fixtures.
 
 ## Install
 
 ```bash
-uv add "stacsdm4py[all] @ /path/to/stacsdm4py"     # or: pip install "/path/to/stacsdm4py[all]"
+uv add "stacsdm4py[all] @ git+https://github.com/oceanmetrics/stacsdm4py"
+# or: pip install "stacsdm4py[all] @ git+https://github.com/oceanmetrics/stacsdm4py"
 ```
 
 The core install needs only `pystac`, `jsonschema` and `httpx`: enough to describe, validate, publish to the hosted
@@ -320,6 +324,9 @@ stacsdm odmap draft item.json --objective mapping -o odmap.csv
 stacsdm odmap check odmap.csv
 ```
 
+The help text of every subcommand, with examples that are run, is in the
+[documentation](https://oceanmetrics.io/stacsdm4py/cli/).
+
 ## pystac
 
 ```python
@@ -360,7 +367,11 @@ lists it under "Deferred to a later version").
 ```bash
 uv sync
 uv run pytest -q          # tests marked tippecanoe or needing gdalwarp skip when the program is absent
+uv run --group docs mkdocs serve      # the documentation site, from docs/, the README and the docstrings
 ```
+
+The examples of the README and of the pages in `docs/` are run by the test suite (`tests/test_readme.py`,
+`tests/test_docs.py`). A push to `main` builds the site and deploys it (`.github/workflows/docs.yml`).
 
 ## Licence
 

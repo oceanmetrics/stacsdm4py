@@ -25,6 +25,8 @@ The package is experimental: its API may still change between versions.
   rows and Collections kept from an earlier run. `checksum` stays the sha256 of the Item as it is at its origin, so
   it no longer always matches the `item` column. `without_contacts()` in `stacsdm4py.harvest` does the same for one
   document.
+- Documentation at <https://oceanmetrics.io/stacsdm4py/>: a page for each layer, the command line and the API
+  reference. Its examples are run by the test suite.
 
 # stacsdm4py 0.1.0
 
